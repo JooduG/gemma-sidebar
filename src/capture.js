@@ -18,8 +18,9 @@ import {
 import { getActiveTabInfo, getPageText, getTabTextById } from "./tabs.js";
 
 let lastCaptureTimestamp = 0;
+let captureQueue = Promise.resolve();
 
-export function createStitchController() {
+function createStitchController() {
   return {
     stopRequested: false,
     _wakers: new Set(),
@@ -66,7 +67,7 @@ export function classifyCaptureResolution(asset) {
   return { tier: "downscale", label: `Downscales >${GEMMA_NATIVE_MAX_DIM}px` };
 }
 
-export function makeCaptureAsset(
+function makeCaptureAsset(
   blob,
   width,
   height,
@@ -84,29 +85,46 @@ export function releaseCaptureAsset(asset) {
   }
 }
 
-export async function throttleCaptureVisibleTab(controller = null) {
-  const elapsed = Date.now() - lastCaptureTimestamp;
-  if (elapsed < CAPTURE_MIN_INTERVAL_MS) {
-    const waitMs = CAPTURE_MIN_INTERVAL_MS - elapsed;
-    if (controller) {
-      await controller.wait(waitMs);
-      if (controller.stopRequested) return null;
-    } else {
-      await new Promise((r) => setTimeout(r, waitMs));
+async function decodeDataUrlToBitmap(dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  return createImageBitmap(blob);
+}
+
+async function throttleCaptureVisibleTab(windowId, controller = null) {
+  const prev = captureQueue;
+  let release;
+  captureQueue = new Promise((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  try {
+    const elapsed = Date.now() - lastCaptureTimestamp;
+    if (elapsed < CAPTURE_MIN_INTERVAL_MS) {
+      const waitMs = CAPTURE_MIN_INTERVAL_MS - elapsed;
+      if (controller) {
+        await controller.wait(waitMs);
+        if (controller.stopRequested) return null;
+      } else {
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
     }
+    const dataUrl = await chrome.tabs.captureVisibleTab(windowId ?? null, {
+      format: "png",
+    });
+    lastCaptureTimestamp = Date.now();
+    return dataUrl;
+  } finally {
+    release();
   }
-  const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: "png" });
-  lastCaptureTimestamp = Date.now();
-  return dataUrl;
 }
 
 export async function captureActiveTabAsset() {
   const tab = await getActiveTabInfo();
-  const dataUrl = await throttleCaptureVisibleTab();
-  const blob = await (await fetch(dataUrl)).blob();
-  const bitmap = await createImageBitmap(blob);
+  const dataUrl = await throttleCaptureVisibleTab(tab?.windowId ?? null);
+  const bitmap = await decodeDataUrlToBitmap(dataUrl);
   const { width, height } = bitmap;
   bitmap.close();
+  const blob = await (await fetch(dataUrl)).blob();
   return makeCaptureAsset(blob, width, height, "tab", "Tab", {
     tabId: tab?.id ?? null,
     url: tab?.url || "",
@@ -133,7 +151,16 @@ async function grabFrameFromTrack(track) {
     const processor = new MediaStreamTrackProcessor({ track });
     const reader = processor.readable.getReader();
     try {
-      const { value: frame } = await reader.read();
+      const readWithTimeout = Promise.race([
+        reader.read(),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("Timed out reading display frame.")),
+            5000,
+          ),
+        ),
+      ]);
+      const { value: frame } = await readWithTimeout;
       if (!frame)
         throw new Error("No video frame received from display track.");
       try {
@@ -142,6 +169,7 @@ async function grabFrameFromTrack(track) {
         frame.close();
       }
     } finally {
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }
@@ -194,16 +222,20 @@ export async function assetFromPastedImage(file) {
 
 // ---------- Interactive Click-to-Pick Scroll Pane (All Frames) ----------
 
-export async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
+async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
   const token = crypto.randomUUID();
 
-  return new Promise(async (resolve, reject) => {
+  return new Promise((resolve, reject) => {
     let settled = false;
     let frameInfo = null;
     let boundsInfo = null;
+    let safetyTimer = null;
 
     const cleanup = async () => {
+      clearTimeout(safetyTimer);
       chrome.runtime.onMessage.removeListener(onRuntimeMessage);
+      chrome.tabs.onRemoved.removeListener(onTabRemoved);
+      chrome.tabs.onUpdated.removeListener(onTabUpdated);
       onCancelHandle?.(null);
       try {
         await chrome.scripting.executeScript({
@@ -222,6 +254,16 @@ export async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
       settled = true;
       await cleanup();
       resolve(result);
+    };
+
+    const onTabRemoved = (removedTabId) => {
+      if (removedTabId === tabId) finish(null);
+    };
+
+    const onTabUpdated = (updatedTabId, changeInfo) => {
+      if (updatedTabId === tabId && changeInfo.status === "loading") {
+        finish(null);
+      }
     };
 
     const tryResolve = () => {
@@ -260,9 +302,12 @@ export async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
 
     onCancelHandle?.(() => finish(null));
     chrome.runtime.onMessage.addListener(onRuntimeMessage);
+    chrome.tabs.onRemoved.addListener(onTabRemoved);
+    chrome.tabs.onUpdated.addListener(onTabUpdated);
+    safetyTimer = setTimeout(() => finish(null), 60000);
 
-    try {
-      await chrome.scripting.executeScript({
+    chrome.scripting
+      .executeScript({
         target: { tabId, allFrames: true },
         args: [token],
         func: (pickToken) => {
@@ -549,11 +594,11 @@ export async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
             delete window.__gemmaPickerCleanup;
           };
         },
+      })
+      .catch(async (err) => {
+        await cleanup();
+        reject(err);
       });
-    } catch (err) {
-      await cleanup();
-      reject(err);
-    }
   });
 }
 
@@ -623,11 +668,13 @@ export async function captureFullPageAsset({
       if (i === 0) {
         onSliceProgress?.(1, plannedTotal);
         onStatus?.(`Capturing slice 1 / ~${plannedTotal}...`);
-        const dataUrl = await throttleCaptureVisibleTab(controller);
+        const dataUrl = await throttleCaptureVisibleTab(
+          tab.windowId,
+          controller,
+        );
         if (!dataUrl || controller.stopRequested) break;
 
-        const blob = await (await fetch(dataUrl)).blob();
-        const bitmap = await createImageBitmap(blob);
+        const bitmap = await decodeDataUrlToBitmap(dataUrl);
 
         scaleX = bitmap.width / info.viewportWidth;
         scaleY = bitmap.height / info.viewportHeight;
@@ -665,7 +712,7 @@ export async function captureFullPageAsset({
         }
 
         const targetY = Math.min(i * stepCss, maxScroll);
-        const [{ result: actualY }] = await chrome.scripting.executeScript({
+        const scrollResults = await chrome.scripting.executeScript({
           target: targetFrame,
           args: [info.mode, targetY],
           func: (mode, y) => {
@@ -678,18 +725,24 @@ export async function captureFullPageAsset({
             return el.scrollTop;
           },
         });
+        const actualY = scrollResults?.[0]?.result ?? targetY;
 
         await controller.wait(150);
         if (controller.stopRequested) break;
 
+        const currentTab = await getTabById(tab.id);
+        if (!currentTab?.active) break;
+
         onSliceProgress?.(i + 1, plannedTotal);
         onStatus?.(`Capturing slice ${i + 1} / ~${plannedTotal}...`);
 
-        const dataUrl = await throttleCaptureVisibleTab(controller);
+        const dataUrl = await throttleCaptureVisibleTab(
+          tab.windowId,
+          controller,
+        );
         if (!dataUrl || controller.stopRequested) break;
 
-        const blob = await (await fetch(dataUrl)).blob();
-        const bitmap = await createImageBitmap(blob);
+        const bitmap = await decodeDataUrlToBitmap(dataUrl);
 
         const overlapCss = Math.max(0, drawnBottomCss - actualY);
         const newHeightCss = stepCss - overlapCss;

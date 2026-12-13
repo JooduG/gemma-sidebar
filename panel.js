@@ -195,14 +195,28 @@ chrome.tabGroups.onRemoved.addListener(() => {
   if (!chat.isBusy()) chat.refreshActiveTabContext();
 });
 
-chrome.windows.onFocusChanged.addListener((windowId) => {
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
-  getActiveTabInfo().then((tab) => {
+  try {
+    const tab = await getActiveTabInfo();
     if (tab?.id) attachSelectionWatcher(tab.id);
     refreshActivePanelState(tab?.id ?? null);
-  });
+  } catch {
+    // Ignore focus race
+  }
 });
 
 // Startup sync: prune stale closed tabs & attach live selection watcher on active tab
-syncCacheWithOpenTabs().then(() => drawer.refreshIndexStats());
+(async () => {
+  try {
+    await syncCacheWithOpenTabs();
+    await drawer.refreshIndexStats();
+  } catch {
+    // Ignore startup sync errors
+  }
+})();
 attachSelectionWatcher(null);
+
+window.addEventListener("pagehide", () => {
+  chat.dispose?.();
+});

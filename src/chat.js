@@ -2,66 +2,45 @@
 // 4-Tab Symmetric Composer (Chat | Summarize | Write | Rewrite),
 // Flipping Scope/Source Slot, Live Selection Updates, and Drawer Proofread Runner.
 
-import {
-  extractTextFromBlob,
-  isUserGestureError,
-  warmSwedishTranslators,
-} from "./bridge.js";
+import { extractTextFromBlob } from "./bridge.js";
 import {
   assetFromPastedImage,
   captureActiveTabAsset,
   captureDisplayWindowAsset,
   captureFullPageAsset,
   classifyCaptureResolution,
-  extractCaptureContext,
   releaseCaptureAsset,
 } from "./capture.js";
 import {
+  formatTokenCount,
   isRestrictedUrl,
   LLM_CONTEXT_QUOTA_DEFAULT,
-  renderMarkdown,
   truncate,
 } from "./core.js";
-import { isCrashBreakerError } from "./llm.js";
-import { getTabTopChunks, semanticSearchTabs } from "./semantic.js";
+import {
+  LENGTH_LABELS,
+  REWRITE_TONE_LABELS,
+  runGemmaChatPipeline,
+  runProofreadPipeline,
+  runRewritePipeline,
+  runSummarizePipeline,
+  runWritePipeline,
+  SUMMARIZE_LABELS,
+} from "./pipelines.js";
+import {
+  renderMarkdownToFragment,
+  renderProofreadDiffToFragment,
+} from "./render.js";
+import { semanticSearchTabs } from "./semantic.js";
 import {
   focusTab,
   getActiveSelectionText,
   getActiveTabInfo,
-  getPageText,
+  getTabGroupById,
   isTabInactive,
+  openUrlInNewTab,
   queryTabs,
-  readMultipleTabs,
 } from "./tabs.js";
-import { ocrToWriting, runDedicatedTask } from "./writing.js";
-
-const SUMMARIZE_LABELS = {
-  "key-points": "Key Points",
-  tldr: "TL;DR",
-  headline: "Headline",
-  teaser: "Teaser",
-};
-
-const REWRITE_TONE_LABELS = {
-  "more-formal": "More formal",
-  "as-is": "Same tone",
-  "more-casual": "More casual",
-};
-
-const LENGTH_LABELS = {
-  shorter: "Shorter",
-  "as-is": "Same length",
-  longer: "Longer",
-  short: "Short",
-  medium: "Medium",
-  long: "Long",
-};
-
-function formatTokenCount(n) {
-  if (typeof n !== "number" || !Number.isFinite(n)) return "0";
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(Math.round(n));
-}
 
 function collectSourceTabsFromToolData(toolName, data, targetMap) {
   if (!data || typeof data !== "object") return;
@@ -345,26 +324,20 @@ export function createChatController({
     return {
       el: msgEl,
       body: bodyEl,
-      setRaw(nextRaw) {
-        rawText = String(nextRaw ?? "");
-      },
       setMarkdown(md) {
         rawText = String(md ?? "");
-        bodyEl.innerHTML = renderMarkdown(rawText);
+        bodyEl.replaceChildren(renderMarkdownToFragment(rawText));
         scrollFeedToBottom();
       },
-      setHtml(html, cleanCopyText) {
+      setProofreadDiff(diffSegments, cleanCopyText) {
         rawText = String(cleanCopyText ?? "");
-        bodyEl.innerHTML = html;
+        bodyEl.replaceChildren(renderProofreadDiffToFragment(diffSegments));
         scrollFeedToBottom();
       },
       setText(plain) {
         rawText = String(plain ?? "");
         bodyEl.textContent = rawText;
         scrollFeedToBottom();
-      },
-      setBadge(nextBadge) {
-        if (badgeEl) badgeEl.textContent = nextBadge;
       },
       setBridged(bridged) {
         if (bridgeTagEl) {
@@ -374,11 +347,8 @@ export function createChatController({
       setMeta(nextMeta) {
         metaEl.textContent = nextMeta || "";
       },
-      setCopyLabel(nextLabel) {
-        if (copyBtn) copyBtn.textContent = nextLabel;
-      },
       setSources(tabs = []) {
-        sourcesEl.innerHTML = "";
+        sourcesEl.replaceChildren();
         if (!tabs.length) {
           sourcesEl.classList.add("hidden");
           return;
@@ -656,7 +626,7 @@ export function createChatController({
   }
 
   function renderAttachedChips() {
-    attachedChipsEl.innerHTML = "";
+    attachedChipsEl.replaceChildren();
     if (!attachedTabs.size) {
       attachedChipsEl.classList.add("hidden");
       return;
@@ -1019,7 +989,7 @@ export function createChatController({
 
   function renderMentionList(headerText = "Open tabs") {
     mentionHeader.textContent = headerText;
-    mentionList.innerHTML = "";
+    mentionList.replaceChildren();
 
     if (!mentionState.items.length) {
       const empty = document.createElement("div");
@@ -2772,15 +2742,23 @@ export function createChatController({
       URL.revokeObjectURL(chatObjectUrls.pop());
     }
 
-    chatFeed.innerHTML = "";
+    chatFeed.replaceChildren();
     chatFeed.appendChild(emptyState);
     emptyState.classList.remove("hidden");
     setStatus("");
     updateComposerUI();
   }
 
+  function dispose() {
+    activeAbortController?.abort();
+    releaseStagedCapture();
+    while (chatObjectUrls.length) {
+      URL.revokeObjectURL(chatObjectUrls.pop());
+    }
+  }
+
   updateComposerUI();
-  refreshActiveTabContext();
+  refreshActiveTabContext().catch(() => {});
 
   return {
     isBusy: () => isBusy,
@@ -2792,5 +2770,6 @@ export function createChatController({
     applyLiveSelection,
     runProofread,
     clearAll,
+    dispose,
   };
 }

@@ -5,6 +5,7 @@ import {
   canonicalizeUrl,
   formatDateTime,
   isRestrictedUrl,
+  normalizeHttpUrl,
   normalizeIds,
   truncate,
   VALID_GROUP_COLORS,
@@ -88,8 +89,8 @@ export async function listTabsAndGroups({
 
 // ---------- All-Frame Page Text & Selection Readers ----------
 
-export async function getTabTextById(tabId, maxChars = 10000) {
-  const tab = await getTabById(tabId);
+export async function getTabTextById(tabId, maxChars = 10000, prefetchedTab = null) {
+  const tab = prefetchedTab || (await getTabById(tabId));
   if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
     return "";
   }
@@ -125,7 +126,7 @@ export async function getPageText(maxChars = 12000, tabId = null) {
   if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
     return "";
   }
-  return getTabTextById(tab.id, maxChars);
+  return getTabTextById(tab.id, maxChars, tab);
 }
 
 export async function getActiveSelectionText(maxChars = 8000) {
@@ -157,7 +158,10 @@ export async function getActiveSelectionText(maxChars = 8000) {
       },
     });
 
-    const hit = results.find((entry) => entry?.result);
+    const ordered = [...results].sort((a, b) =>
+      a.frameId === 0 ? -1 : b.frameId === 0 ? 1 : a.frameId - b.frameId,
+    );
+    const hit = ordered.find((entry) => entry?.result);
     return { text: hit?.result ? hit.result.slice(0, maxChars) : "", tab };
   } catch {
     return { text: "", tab };
@@ -247,19 +251,28 @@ export async function readMultipleTabs(
 // ---------- Tab Mutation Wrappers ----------
 
 export async function openTab(rawUrl) {
-  let targetUrl = String(rawUrl || "").trim();
-  if (!targetUrl) {
-    throw new Error("Missing 'url' for opening a tab.");
+  const href = normalizeHttpUrl(rawUrl);
+  const parsed = new URL(href);
+  const created = await chrome.tabs.create({ url: href });
+  return { openedTabId: created.id, url: href, hostname: parsed.hostname };
+}
+
+export async function openUrlInNewTab(url) {
+  if (!url) return null;
+  try {
+    return await chrome.tabs.create({ url });
+  } catch {
+    return null;
   }
-  if (!/^https?:\/\//i.test(targetUrl)) {
-    targetUrl = `https://${targetUrl}`;
+}
+
+export async function getTabGroupById(groupId) {
+  if (typeof groupId !== "number" || groupId < 0) return null;
+  try {
+    return await chrome.tabGroups.get(groupId);
+  } catch {
+    return null;
   }
-  const parsed = new URL(targetUrl);
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("Only http(s) URLs can be opened.");
-  }
-  const created = await chrome.tabs.create({ url: parsed.href });
-  return { openedTabId: created.id, url: parsed.href, hostname: parsed.hostname };
 }
 
 export async function resolveExistingTabs(tabIds = []) {
@@ -278,7 +291,11 @@ export async function focusTab(tabId) {
   const wasInactive = isTabInactive(target);
   await chrome.tabs.update(target.id, { active: true });
   if (target.windowId != null) {
-    await chrome.windows.update(target.windowId, { focused: true });
+    try {
+      await chrome.windows.update(target.windowId, { focused: true });
+    } catch {
+      // Window may have closed concurrently
+    }
   }
   return {
     focusedTabId: target.id,
@@ -427,14 +444,12 @@ export async function searchBookmarks({ query = "", limit = 15 } = {}) {
 export async function createBookmark({ title = "", url = "" } = {}) {
   const activeTab = await getActiveTabInfo();
   const resolvedTitle = String(title || activeTab?.title || "").trim();
-  let resolvedUrl = String(url || activeTab?.url || "").trim();
+  const rawUrl = String(url || activeTab?.url || "").trim();
 
-  if (!resolvedUrl || isRestrictedUrl(resolvedUrl)) {
+  if (!rawUrl || isRestrictedUrl(rawUrl)) {
     throw new Error("Cannot bookmark a missing or restricted URL.");
   }
-  if (!/^https?:\/\//i.test(resolvedUrl)) {
-    resolvedUrl = `https://${resolvedUrl}`;
-  }
+  const resolvedUrl = normalizeHttpUrl(rawUrl);
 
   const created = await chrome.bookmarks.create({
     title: truncate(resolvedTitle || resolvedUrl, 100),

@@ -34,12 +34,8 @@ export function isCrashBreakerError(err) {
   return Boolean(err?.isCrashBreaker || err?.code === "CRASH_BREAKER");
 }
 
-export function markLanguageModelWorked() {
+function markLanguageModelWorked() {
   languageModelEverWorked = true;
-}
-
-export function hasLanguageModelWorked() {
-  return languageModelEverWorked;
 }
 
 async function probeLanguageModelAvailabilitySafe() {
@@ -58,7 +54,7 @@ async function probeLanguageModelAvailabilitySafe() {
 
 async function maybeWrapCrashBreaker(err) {
   if (isCrashBreakerError(err)) return err;
-  if (err?.name === "AbortError" && err?.message === "Aborted") return err;
+  if (err?.name === "AbortError") return err;
 
   const avail = await probeLanguageModelAvailabilitySafe();
   if (languageModelEverWorked && avail === "unavailable") {
@@ -92,42 +88,32 @@ export function extractTextDelta(chunk) {
   return "";
 }
 
+function createToolResponse(Ctor, callId, payload) {
+  try {
+    return new Ctor({ callId, ...payload });
+  } catch {
+    return new Ctor({ callID: callId, ...payload });
+  }
+}
+
 export function buildToolSuccess(call, textValue) {
   const id = call.callId ?? call.callID ?? "";
-  try {
-    return new LanguageModelToolSuccess({
-      callId: id,
-      name: call.name,
-      result: [{ type: "text", value: textValue }],
-    });
-  } catch {
-    return new LanguageModelToolSuccess({
-      callID: id,
-      name: call.name,
-      result: [{ type: "text", value: textValue }],
-    });
-  }
+  return createToolResponse(LanguageModelToolSuccess, id, {
+    name: call.name,
+    result: [{ type: "text", value: textValue }],
+  });
 }
 
 export function buildToolError(call, errorMessage) {
   const id = call.callId ?? call.callID ?? "";
   if (typeof LanguageModelToolError !== "undefined") {
     try {
-      return new LanguageModelToolError({
-        callId: id,
+      return createToolResponse(LanguageModelToolError, id, {
         name: call.name,
         errorMessage,
       });
     } catch {
-      try {
-        return new LanguageModelToolError({
-          callID: id,
-          name: call.name,
-          errorMessage,
-        });
-      } catch {
-        // Fall through
-      }
+      // Fall through
     }
   }
   return buildToolSuccess(
@@ -221,6 +207,7 @@ export function createLlmController({
   let compactedSummary = "";
   let conversationTurns = [];
   let pendingCompactedRebuild = false;
+  let sessionInitPromise = null;
 
   function getQuota() {
     if (
@@ -257,7 +244,6 @@ export function createLlmController({
       compacted: Boolean(compactedSummary),
       trackedTurns: conversationTurns.length,
       quota: getQuota(),
-      rawSession: session,
     };
   }
 
@@ -314,7 +300,7 @@ export function createLlmController({
       });
     }
 
-    if (pendingCompactedRebuild && conversationTurns.length) {
+    if (conversationTurns.length) {
       for (const turn of conversationTurns) {
         prompts.push({
           role: turn.role,
@@ -330,6 +316,10 @@ export function createLlmController({
     needsImage = false,
     useAgent = state.agentEnabled,
   } = {}) {
+    if (sessionInitPromise) {
+      await sessionInitPromise;
+    }
+
     const needRebuild =
       !session ||
       pendingCompactedRebuild ||
@@ -339,10 +329,11 @@ export function createLlmController({
 
     if (!needRebuild) return session;
 
-    destroySessionOnly();
-    const initialPrompts = buildInitialPrompts(useAgent);
+    sessionInitPromise = (async () => {
+      destroySessionOnly();
+      const initialPrompts = buildInitialPrompts(useAgent);
 
-    try {
+      try {
       if (useAgent && tools.length) {
         const createAgentSession = async (includeImage) => {
           const expectedInputs =
@@ -413,8 +404,15 @@ export function createLlmController({
       pendingCompactedRebuild = false;
       markLanguageModelWorked();
       return session;
-    } catch (err) {
-      throw await maybeWrapCrashBreaker(err);
+      } catch (err) {
+        throw await maybeWrapCrashBreaker(err);
+      }
+    })();
+
+    try {
+      return await sessionInitPromise;
+    } finally {
+      sessionInitPromise = null;
     }
   }
 
@@ -523,7 +521,10 @@ export function createLlmController({
       for (let step = 0; step < maxAgentSteps; step++) {
         if (signal?.aborted) break;
 
-        const stream = s.promptStreaming(nextPayload, { signal });
+        const stream = s.promptStreaming(
+          nextPayload,
+          signal ? { signal } : undefined,
+        );
         const toolCalls = [];
 
         for await (const chunk of stream) {
@@ -628,12 +629,16 @@ export function createLlmController({
           text: assistantHistoryText || "(no text output)",
         });
 
-        await maybeCompactContext({
-          signal,
-          onStatus,
-          onCompacted,
-          onQuotaChange,
-        });
+        try {
+          await maybeCompactContext({
+            signal,
+            onStatus,
+            onCompacted,
+            onQuotaChange,
+          });
+        } catch (compactErr) {
+          console.warn("[LLM] Post-turn compaction failed:", compactErr);
+        }
       }
 
       return {

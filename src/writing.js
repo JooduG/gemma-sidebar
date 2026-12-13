@@ -6,12 +6,13 @@
 import {
   detectLanguage,
   extractTextFromBlob,
+  isTextDetectorSupported,
   isUserGestureError,
   translateText,
   warmSwedishTranslators,
 } from "./bridge.js";
-import { renderProofreadDiffHtml, truncate } from "./core.js";
-import { getSelectionOrPage } from "./tabs.js";
+import { truncate } from "./core.js";
+import { buildProofreadDiffSegments } from "./render.js";
 
 const WRITER_TONE_MAP = {
   formal: "formal",
@@ -97,12 +98,45 @@ async function fitTextToQuota(instance, text, runOpts = {}) {
   return { text: candidate, quota, usage, trimmed };
 }
 
-// Chrome 159 Task APIs operate in English; Swedish is bridged via Translator.
-export async function probeSwedishSupport() {
-  return { summarize: false, rewrite: false, write: false, proofread: false };
-}
+async function runStreamingTaskSession({
+  api,
+  apiName,
+  availabilityOptions,
+  createOptions,
+  allowDownload,
+  text,
+  runOpts,
+  getStream,
+  signal,
+  onChunk,
+}) {
+  const avail = await api.availability(availabilityOptions);
+  if (avail === "unavailable") {
+    throw new Error(`${apiName} is unavailable for these options.`);
+  }
+  if (avail === "downloadable" && !allowDownload) {
+    return {
+      notice: `${apiName} model download is required. Click to start the download.`,
+      text: "",
+      trimmed: false,
+    };
+  }
 
-export { getSelectionOrPage };
+  const instance = await api.create(createOptions);
+  try {
+    const fitted = await fitTextToQuota(instance, text, runOpts);
+    const stream = getStream(instance, fitted.text, runOpts);
+    let output = "";
+    for await (const chunk of stream) {
+      if (signal?.aborted) break;
+      output += chunk;
+      onChunk?.(output);
+    }
+    return { notice: null, text: output, trimmed: fitted.trimmed };
+  } finally {
+    instance.destroy?.();
+  }
+}
 
 // ---------- Dedicated Task Runner (with Silent SV ↔ EN Bridge) ----------
 
@@ -149,32 +183,42 @@ export async function runDedicatedTask({
       );
     }
 
-    const opts = {
-      expectedInputLanguages: [lang],
-      monitor,
-      ...(signal ? { signal } : {}),
-    };
-
-    const avail = await Proofreader.availability(opts);
+    const availOpts = { expectedInputLanguages: [lang] };
+    const avail = await Proofreader.availability(availOpts);
     if (avail === "unavailable") {
       throw new Error(`Proofreader is unavailable for language "${lang}".`);
     }
+    if (avail === "downloadable" && !allowDownload) {
+      return {
+        kind: "notice",
+        text: "Proofreader model download is required. Click to start the download.",
+        bridgedFromSv: false,
+      };
+    }
 
-    const proofreader = await Proofreader.create(opts);
+    const proofreader = await Proofreader.create({
+      ...availOpts,
+      monitor,
+      ...(signal ? { signal } : {}),
+    });
     try {
-      const result = await proofreader.proofread(
-        text,
-        signal ? { signal } : undefined,
-      );
-      const correctedInput = result?.correctedInput ?? text;
+      const runOpts = signal ? { signal } : {};
+      const fitted = await fitTextToQuota(proofreader, text, runOpts);
+      const result = await proofreader.proofread(fitted.text, runOpts);
+      const correctedInput = result?.correctedInput ?? fitted.text;
       const corrections =
         Array.isArray(result?.corrections) ? result.corrections : [];
       return {
         kind: "proofread",
-        original: text,
+        original: fitted.text,
         text: correctedInput,
         corrections,
-        diffHtml: renderProofreadDiffHtml(text, correctedInput, corrections),
+        diffSegments: buildProofreadDiffSegments(
+          fitted.text,
+          correctedInput,
+          corrections,
+        ),
+        trimmed: fitted.trimmed,
         bridgedFromSv: false,
       };
     } finally {
@@ -253,137 +297,118 @@ export async function runDedicatedTask({
   }
 
   const streamChunk = bridgeOutputToSv ? null : onChunk;
-  let englishResult = "";
-  let trimmed = false;
+  const taskLang = needsSvBridge ? "en" : lang;
+  const runOpts = {
+    ...(workingContext ? { context: workingContext } : {}),
+    ...(signal ? { signal } : {}),
+  };
 
+  let sessionResult;
   if (task === "summarize") {
     if (typeof Summarizer === "undefined") {
       throw new Error(
         "Summarizer API unavailable. Check chrome://flags/#summarizer-api.",
       );
     }
-
     // Let Summarizer use its default model (no preference flag)
-    const opts = {
+    const availabilityOptions = {
       type: summaryType,
       format: "markdown",
       length: standardLen,
-      expectedInputLanguages: [lang],
-      ...(workingContext ? { expectedContextLanguages: [lang] } : {}),
-      outputLanguage: lang,
-      monitor,
-      ...(signal ? { signal } : {}),
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
     };
-
-    const avail = await Summarizer.availability(opts);
-    if (avail === "unavailable") {
-      throw new Error(
-        `Summarizer is unavailable for these options (lang=${lang}, type=${summaryType}).`,
-      );
-    }
-
-    const summarizer = await Summarizer.create(opts);
-    try {
-      const runOpts = {
-        ...(workingContext ? { context: workingContext } : {}),
+    sessionResult = await runStreamingTaskSession({
+      api: Summarizer,
+      apiName: "Summarizer",
+      availabilityOptions,
+      createOptions: {
+        ...availabilityOptions,
+        monitor,
         ...(signal ? { signal } : {}),
-      };
-
-      const fitted = await fitTextToQuota(summarizer, workingText, runOpts);
-      trimmed = fitted.trimmed;
-      const stream = summarizer.summarizeStreaming(fitted.text, runOpts);
-      for await (const chunk of stream) {
-        if (signal?.aborted) break;
-        englishResult += chunk;
-        streamChunk?.(englishResult);
-      }
-    } finally {
-      summarizer.destroy?.();
-    }
+      },
+      allowDownload,
+      text: workingText,
+      runOpts,
+      getStream: (inst, input, opts) => inst.summarizeStreaming(input, opts),
+      signal,
+      onChunk: streamChunk,
+    });
   } else if (task === "rewrite") {
     if (typeof Rewriter === "undefined") {
       throw new Error(
         "Rewriter API unavailable. Check chrome://flags/#rewriter-api.",
       );
     }
-
-    const opts = {
+    const availabilityOptions = {
       tone: rewriterTone,
       format: "markdown",
       length: rewriterLen,
-      expectedInputLanguages: [lang],
-      ...(workingContext ? { expectedContextLanguages: [lang] } : {}),
-      outputLanguage: lang,
-      monitor,
-      ...(signal ? { signal } : {}),
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
     };
-
-    const avail = await Rewriter.availability(opts);
-    if (avail === "unavailable") {
-      throw new Error(
-        `Rewriter is unavailable for these options (lang=${lang}).`,
-      );
-    }
-
-    const rewriter = await Rewriter.create(opts);
-    try {
-      const runOpts = {
-        ...(workingContext ? { context: workingContext } : {}),
+    sessionResult = await runStreamingTaskSession({
+      api: Rewriter,
+      apiName: "Rewriter",
+      availabilityOptions,
+      createOptions: {
+        ...availabilityOptions,
+        monitor,
         ...(signal ? { signal } : {}),
-      };
-      const fitted = await fitTextToQuota(rewriter, workingText, runOpts);
-      trimmed = fitted.trimmed;
-      const stream = rewriter.rewriteStreaming(fitted.text, runOpts);
-      for await (const chunk of stream) {
-        if (signal?.aborted) break;
-        englishResult += chunk;
-        streamChunk?.(englishResult);
-      }
-    } finally {
-      rewriter.destroy?.();
-    }
+      },
+      allowDownload,
+      text: workingText,
+      runOpts,
+      getStream: (inst, input, opts) => inst.rewriteStreaming(input, opts),
+      signal,
+      onChunk: streamChunk,
+    });
   } else if (task === "write") {
     if (typeof Writer === "undefined") {
       throw new Error(
         "Writer API unavailable. Check chrome://flags/#writer-api.",
       );
     }
-
-    const opts = {
+    const availabilityOptions = {
       tone: writerTone,
       format: "markdown",
       length: standardLen,
-      expectedInputLanguages: [lang],
-      ...(workingContext ? { expectedContextLanguages: [lang] } : {}),
-      outputLanguage: lang,
-      monitor,
-      ...(signal ? { signal } : {}),
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
     };
-
-    const avail = await Writer.availability(opts);
-    if (avail === "unavailable") {
-      throw new Error(
-        `Writer is unavailable for these options (lang=${lang}).`,
-      );
-    }
-
-    const writer = await Writer.create(opts);
-    try {
-      const stream = writer.writeStreaming(workingText, {
-        ...(workingContext ? { context: workingContext } : {}),
+    sessionResult = await runStreamingTaskSession({
+      api: Writer,
+      apiName: "Writer",
+      availabilityOptions,
+      createOptions: {
+        ...availabilityOptions,
+        monitor,
         ...(signal ? { signal } : {}),
-      });
-      for await (const chunk of stream) {
-        if (signal?.aborted) break;
-        englishResult += chunk;
-        streamChunk?.(englishResult);
-      }
-    } finally {
-      writer.destroy?.();
-    }
+      },
+      allowDownload,
+      text: workingText,
+      runOpts,
+      getStream: (inst, input, opts) => inst.writeStreaming(input, opts),
+      signal,
+      onChunk: streamChunk,
+    });
   } else {
     throw new Error(`Unknown task: ${task}`);
   }
+
+  if (sessionResult.notice) {
+    return {
+      kind: "notice",
+      text: sessionResult.notice,
+      bridgedFromSv: false,
+    };
+  }
+
+  const englishResult = sessionResult.text;
+  const trimmed = sessionResult.trimmed;
 
   let finalText = englishResult;
   let bridgedFromSv = false;
@@ -501,6 +526,14 @@ export async function ocrToWriting(
     return {
       kind: "notice",
       text: "No image blob provided for OCR.",
+      ocr: { text: "", blockCount: 0, truncated: false },
+    };
+  }
+
+  if (!isTextDetectorSupported()) {
+    return {
+      kind: "notice",
+      text: "Local OCR (TextDetector) is unavailable in this Chrome build.",
       ocr: { text: "", blockCount: 0, truncated: false },
     };
   }

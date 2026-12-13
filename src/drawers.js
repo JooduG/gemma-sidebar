@@ -2,27 +2,25 @@
 // and Single Unified Collapsible Drawer (Tabs, WebMCP, Proofread, Session & Settings).
 
 import {
-  CLUSTER_SIMILARITY_THRESHOLD,
-  DUPLICATE_SIMILARITY_THRESHOLD,
+  formatTokenCount,
   isRestrictedUrl,
   LLM_COMPACTION_THRESHOLD,
   LLM_CONTEXT_QUOTA_DEFAULT,
   truncate,
-  VALID_GROUP_COLORS,
 } from "./core.js";
 import {
-  clusterOpenTabs,
-  findSemanticDuplicateTabs,
+  runAutoGroupWorkflow,
+  runFindDuplicatesWorkflow,
+} from "./pipelines.js";
+import {
   getIndexStats,
   indexAllOpenTabs,
   syncCacheWithOpenTabs,
 } from "./semantic.js";
 import {
-  closeTabs,
-  findExactDuplicateTabs,
   focusTab,
   getActiveTabInfo,
-  groupTabs,
+  queryTabs,
 } from "./tabs.js";
 import { buildCapabilitiesReport } from "./tools.js";
 import {
@@ -30,15 +28,6 @@ import {
   discoverWebMcpTools,
   toggleDemoWebMcpTools,
 } from "./webmcp.js";
-import { generateShortHeadline } from "./writing.js";
-
-const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
-
-function formatTokenShort(n) {
-  if (typeof n !== "number" || !Number.isFinite(n)) return "0";
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(Math.round(n));
-}
 
 export function createControlsDrawer({ llm, chat }) {
   // Header elements
@@ -84,7 +73,7 @@ export function createControlsDrawer({ llm, chat }) {
     const usage = typeof q?.inputUsage === "number" ? q.inputUsage : 0;
     const ratio = maxQuota > 0 ? Math.min(1, usage / maxQuota) : 0;
 
-    ctxLabel.textContent = `Ctx ${formatTokenShort(usage)} / ${formatTokenShort(maxQuota)}`;
+    ctxLabel.textContent = `Ctx ${formatTokenCount(usage)} / ${formatTokenCount(maxQuota)}`;
     ctxBarFill.style.width = `${Math.round(ratio * 100)}%`;
     ctxBarFill.classList.toggle(
       "is-warn",
@@ -100,8 +89,8 @@ export function createControlsDrawer({ llm, chat }) {
     controlsDrawer.classList.toggle("hidden", !open);
     controlsToggleBtn.setAttribute("aria-expanded", String(open));
     if (open) {
-      refreshIndexStats();
-      refreshWebMcp({ scanAll: true });
+      refreshIndexStats().catch(() => {});
+      refreshWebMcp({ scanAll: true }).catch(() => {});
     }
   }
 
@@ -120,7 +109,7 @@ export function createControlsDrawer({ llm, chat }) {
   async function refreshIndexStats() {
     const [{ count, embeddingSpace }, openTabs] = await Promise.all([
       getIndexStats(),
-      chrome.tabs.query({}),
+      queryTabs({ currentWindowOnly: false }),
     ]);
     const validOpenCount = openTabs.filter(
       (t) => t.url && !isRestrictedUrl(t.url),
@@ -377,7 +366,7 @@ export function createControlsDrawer({ llm, chat }) {
       activeWebMcp.demoActive ? "Remove Demo Tools" : "Inject Demo Tools";
     webMcpDemoBtn.disabled = Boolean(activeWebMcp.restricted);
 
-    activeWebMcpList.innerHTML = "";
+    activeWebMcpList.replaceChildren();
     if (activeWebMcp.restricted) {
       const msg = document.createElement("div");
       msg.className = "webmcp-empty";
@@ -431,7 +420,7 @@ export function createControlsDrawer({ llm, chat }) {
       }
     }
 
-    allWebMcpList.innerHTML = "";
+    allWebMcpList.replaceChildren();
     if (!allWebMcp.tabsWithTools.length) {
       const msg = document.createElement("div");
       msg.className = "webmcp-empty";
@@ -560,13 +549,12 @@ export function createControlsDrawer({ llm, chat }) {
 
   // Initial paint
   updateContextMeter();
-  refreshIndexStats();
-  refreshWebMcp({ scanAll: true });
+  refreshIndexStats().catch(() => {});
+  refreshWebMcp({ scanAll: true }).catch(() => {});
 
   return {
     updateContextMeter,
     refreshIndexStats,
     refreshWebMcp,
-    setDrawerOpen,
   };
 }

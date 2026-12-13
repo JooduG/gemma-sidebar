@@ -15,7 +15,6 @@ import {
   DEFAULT_EMBEDDING_SPACE,
   DUPLICATE_SIMILARITY_THRESHOLD,
   formatDateTime,
-  isRestrictedUrl,
   makeToolResult,
   normalizeIds,
   truncate,
@@ -59,7 +58,7 @@ export const AGENT_SYSTEM_PROMPT = [
   "Use read_tabs with mode='chunks' (with a query) for targeted facts, mode='digest' for 0-token multi-tab summaries, and reserve mode='raw' only when exact verbatim text is specifically needed.",
   "Use organize_tabs to preview semantic tab clusters or semantic near-duplicates; always wait for user confirmation before calling manage_tabs to group or close tabs.",
   "CRITICAL: Whenever any returned tab has isInactive=true (or status starting with INACTIVE), explicitly state in your reply that the tab is currently inactive/discarded (mentioning cached date or title-only source, and that focusing it will reload the page).",
-  "HONESTY RULE: Every tool returns { ok, found, summary, data }. Never claim an action succeeded or a match was found if ok=false, found=false, cancelled=true, closedCount=0, or highlightedCount=0—report what actually happened instead.",
+  "HONESTY RULE: Every tool returns { ok, found, summary, data }. Never claim an action succeeded or a match was found if ok=false, found=false, cancelled=true, or closedCount=0—report what actually happened instead.",
   "Call list_tabs or search_memory before focusing, closing, or grouping tabs so you use real tab IDs. Keep replies crisp and direct.",
 ].join(" ");
 
@@ -289,7 +288,8 @@ export async function executeTool(
 ) {
   const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
 
-  switch (name) {
+  try {
+    switch (name) {
     case "search_memory": {
       const query = String(args.query || "").trim();
       if (!query) {
@@ -964,6 +964,15 @@ export async function executeTool(
         summary: `unknown tool "${name}"`,
         data: { error: `Unknown tool: ${name}` },
       });
+    }
+  } catch (err) {
+    const message = err?.message || String(err);
+    return makeToolResult({
+      ok: false,
+      found: false,
+      summary: truncate(message, 120),
+      data: { error: message },
+    });
   }
 }
 

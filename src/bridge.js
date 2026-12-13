@@ -61,7 +61,10 @@ async function getLanguageDetector(onStatus = null) {
         monitor: attachProgress("language detector", onStatus),
       };
       const avail = await LanguageDetector.availability(opts);
-      if (avail === "unavailable") return null;
+      if (avail === "unavailable") {
+        detectorPromise = null;
+        return null;
+      }
       return LanguageDetector.create(opts);
     })().catch((err) => {
       detectorPromise = null;
@@ -159,15 +162,15 @@ async function getTranslator(
   }
 
   const opts = { sourceLanguage, targetLanguage };
-  let avail = "unavailable";
-  try {
-    avail = await Translator.availability(opts);
-  } catch {
-    return null;
+  if (onlyIfAvailable) {
+    let avail = "unavailable";
+    try {
+      avail = await Translator.availability(opts);
+    } catch {
+      return null;
+    }
+    if (avail !== "available") return null;
   }
-
-  if (avail === "unavailable") return null;
-  if (onlyIfAvailable && avail !== "available") return null;
 
   const label = `${sourceLanguage.toUpperCase()}→${targetLanguage.toUpperCase()} translator`;
   const promise = Translator.create({
@@ -318,10 +321,25 @@ export async function translateText(
     return out.join("\n");
   }
 
-  // Preserve fenced code blocks, thematic breaks, and leading Markdown syntax
+  // Preserve fenced code blocks, thematic breaks, and leading Markdown syntax,
+  // while batching contiguous plain-prose lines to avoid N separate model calls.
   const lines = raw.replace(/\r\n?/g, "\n").split("\n");
   const outLines = [];
+  let proseBuffer = [];
   let inCodeFence = false;
+
+  const flushProse = async () => {
+    if (!proseBuffer.length) return;
+    const batches = batchLines(proseBuffer.join("\n"), MAX_TRANSLATE_BATCH_CHARS);
+    proseBuffer = [];
+    for (const batch of batches) {
+      const translated = tidyTranslatedMarkdown(
+        await runTranslatePiece(translator, batch, signal),
+      );
+      outLines.push(translated);
+    }
+    onProgressText?.(outLines.join("\n"));
+  };
 
   for (const line of lines) {
     if (signal?.aborted) {
@@ -330,6 +348,7 @@ export async function translateText(
 
     const trimmed = line.trim();
     if (trimmed.startsWith(CODE_FENCE)) {
+      await flushProse();
       inCodeFence = !inCodeFence;
       outLines.push(line);
       onProgressText?.(outLines.join("\n"));
@@ -337,6 +356,7 @@ export async function translateText(
     }
 
     if (inCodeFence || !trimmed || /^([-*_]\s*){3,}$/.test(trimmed)) {
+      await flushProse();
       outLines.push(line);
       continue;
     }
@@ -345,6 +365,7 @@ export async function translateText(
       /^([ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d+\.)[ \t]+|>[ \t]?))(.*)$/,
     );
     if (mdPrefixMatch) {
+      await flushProse();
       const [, prefix, body] = mdPrefixMatch;
       const translatedBody =
         body.trim() ?
@@ -353,17 +374,13 @@ export async function translateText(
           )
         : body;
       outLines.push(`${prefix}${translatedBody}`);
+      onProgressText?.(outLines.join("\n"));
     } else {
-      outLines.push(
-        tidyTranslatedMarkdown(
-          await runTranslatePiece(translator, line, signal),
-        ),
-      );
+      proseBuffer.push(line);
     }
-
-    onProgressText?.(outLines.join("\n"));
   }
 
+  await flushProse();
   return outLines.join("\n");
 }
 

@@ -11,26 +11,21 @@ import { detectLanguage, translateText } from "./bridge.js";
 import {
   canonicalizeUrl,
   chunkText,
-  clearCachedPages,
   CLUSTER_SIMILARITY_THRESHOLD,
   clusterByCosine,
   computeCentroid,
   computeTitleUrlBonus,
   DEFAULT_EMBEDDING_SPACE,
-  deleteCachedPage,
   dotProduct,
   DUPLICATE_SIMILARITY_THRESHOLD,
   findSimilarPairs,
   formatDateTime,
   FRESH_CACHE_MS,
-  getAllCachedPages,
-  getCachedPage,
-  getCachedPageCount,
   isRestrictedUrl,
+  MAX_CACHED_PAGES,
   MAX_CHUNK_CHARS,
   normalizeIds,
   normalizeVector,
-  putCachedPage,
   sanitizeQuery,
   toFloat32Array,
   truncate,
@@ -38,10 +33,151 @@ import {
 import { getTabById, getTabTextById, isTabInactive } from "./tabs.js";
 import { discoverWebMcpTools, summarizeWebMcpTools } from "./webmcp.js";
 
+const DB_NAME = "gemma-tab-index";
+const DB_VERSION = 1;
+const STORE_NAME = "pages";
+
+let dbPromise = null;
 let embedderPromise = null;
 let activeEmbeddingSpace = DEFAULT_EMBEDDING_SPACE;
 let embedQueue = Promise.resolve();
 let loggedEmbedderInfo = false;
+
+// ---------- Private IndexedDB Store (`pages` with single-tx LRU pruning) ----------
+
+function idbRequest(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function transactionComplete(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted."));
+  });
+}
+
+function openPageDb() {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, { keyPath: "url" });
+          store.createIndex("lastAccessedAt", "lastAccessedAt", {
+            unique: false,
+          });
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error);
+      };
+    });
+  }
+  return dbPromise;
+}
+
+function prunePagesLruIfNeeded(db, maxPages = MAX_CACHED_PAGES) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const countReq = store.count();
+
+    countReq.onsuccess = () => {
+      const total = countReq.result || 0;
+      if (total <= maxPages) return;
+
+      let toDelete = total - maxPages;
+      const index = store.index("lastAccessedAt");
+      const cursorReq = index.openCursor();
+      cursorReq.onsuccess = (event) => {
+        const cursor = event.target.result;
+        if (!cursor || toDelete <= 0) return;
+        store.delete(cursor.primaryKey);
+        toDelete--;
+        cursor.continue();
+      };
+    };
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function getCachedPage(url, { touch = false } = {}) {
+  if (!url) return null;
+  const db = await openPageDb();
+  const tx = db.transaction(STORE_NAME, touch ? "readwrite" : "readonly");
+  const store = tx.objectStore(STORE_NAME);
+  const record = await idbRequest(store.get(url));
+  if (record && touch) {
+    record.lastAccessedAt = Date.now();
+    store.put(record);
+  }
+  await transactionComplete(tx);
+  return record || null;
+}
+
+async function putCachedPage(record) {
+  if (!record?.url) {
+    throw new Error("putCachedPage requires a record with a 'url' key.");
+  }
+  const now = Date.now();
+  const normalized = {
+    ...record,
+    indexedAt: record.indexedAt || now,
+    lastAccessedAt: now,
+  };
+  const db = await openPageDb();
+  const tx = db.transaction(STORE_NAME, "readwrite");
+  tx.objectStore(STORE_NAME).put(normalized);
+  await transactionComplete(tx);
+  await prunePagesLruIfNeeded(db);
+}
+
+async function deleteCachedPages(urls = []) {
+  if (!urls.length) return;
+  const db = await openPageDb();
+  const tx = db.transaction(STORE_NAME, "readwrite");
+  const store = tx.objectStore(STORE_NAME);
+  for (const url of urls) {
+    if (url) store.delete(url);
+  }
+  await transactionComplete(tx);
+}
+
+async function getAllCachedPages() {
+  const db = await openPageDb();
+  const tx = db.transaction(STORE_NAME, "readonly");
+  return idbRequest(tx.objectStore(STORE_NAME).getAll());
+}
+
+async function getCachedPageCount() {
+  try {
+    const db = await openPageDb();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    return await idbRequest(tx.objectStore(STORE_NAME).count());
+  } catch {
+    return 0;
+  }
+}
 
 // ---------- Safe Availability & Session Management ----------
 
@@ -99,23 +235,33 @@ async function getEmbedder() {
   return embedderPromise;
 }
 
-function resetEmbedder() {
-  if (embedderPromise) {
-    embedderPromise.then((e) => e?.destroy?.()).catch(() => {});
-    embedderPromise = null;
+async function resetEmbedder() {
+  if (!embedderPromise) return;
+  const pending = embedderPromise;
+  embedderPromise = null;
+  try {
+    const embedder = await pending;
+    embedder?.destroy?.();
+  } catch {
+    // Ignore cleanup errors
   }
 }
 
-function runSerialized(fn) {
-  const next = embedQueue.then(fn, fn);
-  embedQueue = next.then(
-    () => {},
-    () => {},
-  );
-  return next;
+async function runSerialized(fn) {
+  const prev = embedQueue;
+  let release;
+  embedQueue = new Promise((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
 }
 
-export async function embedSingle(text, taskType = "retrieval-document") {
+async function embedSingle(text, taskType = "retrieval-document") {
   return runSerialized(async () => {
     const safeText = String(text || "").slice(0, MAX_CHUNK_CHARS);
     const embedder = await getEmbedder();
@@ -167,19 +313,22 @@ export async function syncCacheWithOpenTabs() {
     }
 
     const cachedPages = await getAllCachedPages();
-    let removedCount = 0;
+    const staleUrls = [];
 
     for (const page of cachedPages) {
       if (!page?.url || !openUrls.has(page.url)) {
-        await deleteCachedPage(page.url);
-        removedCount++;
+        if (page?.url) staleUrls.push(page.url);
       }
     }
 
-    const remainingCount = cachedPages.length - removedCount;
+    if (staleUrls.length) {
+      await deleteCachedPages(staleUrls);
+    }
+
+    const remainingCount = cachedPages.length - staleUrls.length;
     return {
       openTabCount: openUrls.size,
-      removedCount,
+      removedCount: staleUrls.length,
       remainingCount: Math.max(0, remainingCount),
     };
   } catch (err) {
@@ -191,10 +340,6 @@ export async function syncCacheWithOpenTabs() {
 export async function getIndexStats() {
   const count = await getCachedPageCount();
   return { count, embeddingSpace: activeEmbeddingSpace };
-}
-
-export async function clearTabIndexCache() {
-  await clearCachedPages();
 }
 
 // ---------- DecisionModel Helpers ----------

@@ -5,13 +5,12 @@
 
 import {
   isRestrictedUrl,
+  makeToolResult,
   MAX_WEBMCP_RESULT_CHARS,
   truncate,
+  WEBMCP_TIMEOUT_MS,
 } from "./core.js";
-
-function isTabInactive(tab) {
-  return Boolean(tab?.discarded || tab?.status === "unloaded");
-}
+import { getTabById, isTabInactive } from "./tabs.js";
 
 export function normalizeSchema(rawSchema) {
   let schema = rawSchema;
@@ -87,15 +86,13 @@ function truncateResultText(text, max = MAX_WEBMCP_RESULT_CHARS) {
 
 // ---------- Discovery (Single Tab + Multi-Tab Scan) ----------
 
-export async function discoverWebMcpTools(tabId) {
+export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
   if (!tabId) {
     return { supported: false, tools: [], demoActive: false };
   }
 
-  let tab;
-  try {
-    tab = await chrome.tabs.get(tabId);
-  } catch {
+  const tab = prefetchedTab || (await getTabById(tabId));
+  if (!tab) {
     return { supported: false, tools: [], demoActive: false };
   }
 
@@ -126,7 +123,8 @@ export async function discoverWebMcpTools(tabId) {
     frameResults = await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
       world: "MAIN",
-      func: async () => {
+      args: [WEBMCP_TIMEOUT_MS],
+      func: async (timeoutMs) => {
         const mc = document.modelContext;
         if (!mc || typeof mc.getTools !== "function") {
           return {
@@ -138,7 +136,15 @@ export async function discoverWebMcpTools(tabId) {
         }
 
         try {
-          const rawTools = await mc.getTools();
+          const rawTools = await Promise.race([
+            mc.getTools(),
+            new Promise((_, reject) =>
+              setTimeout(
+                () => reject(new Error("WebMCP getTools timed out.")),
+                timeoutMs,
+              ),
+            ),
+          ]);
           const serialized = (rawTools || []).map((t) => {
             let inputSchema = t.inputSchema;
             if (typeof inputSchema === "string") {
@@ -344,57 +350,65 @@ export async function executeWebMcpTool(
 
   const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
   const annotations = toolMeta.annotations || {};
-  const needsConfirm =
-    Boolean(annotations.consequentialHint) || !annotations.readOnlyHint;
 
-  if (needsConfirm) {
-    if (typeof confirmAction !== "function") {
-      return {
+  if (typeof confirmAction !== "function") {
+    return {
+      ...makeToolResult({
         ok: false,
-        cancelled: true,
         found: false,
         summary: "confirmation handler missing",
-        text: JSON.stringify({
-          cancelled: true,
-          tool: toolMeta.name,
-          reason: "No confirmation callback available for mutating tool.",
-        }),
         data: { cancelled: true, tool: toolMeta.name },
-      };
-    }
-
-    const argPreview =
-      Object.keys(args).length ? JSON.stringify(args) : "(no arguments)";
-    const kind =
-      annotations.consequentialHint ? "Consequential page tool" : "Page action";
-    const approved = await confirmAction(`${kind}: run "${toolMeta.name}"?`, [
-      `Tab: ${truncate(tab.title || tab.url, 70)} (#${tab.id}${tab.active ? ", active" : ", background"})`,
-      `Origin: ${toolMeta.origin}`,
-      `Args: ${argPreview.slice(0, 180)}`,
-      ...(toolMeta.description ?
-        [`Effect: ${toolMeta.description.slice(0, 140)}`]
-      : []),
-    ]);
-
-    if (!approved) {
-      return {
-        ok: true,
+      }),
+      cancelled: true,
+      text: JSON.stringify({
         cancelled: true,
+        tool: toolMeta.name,
+        reason: "No confirmation callback available for WebMCP tool.",
+      }),
+    };
+  }
+
+  const argPreview =
+    Object.keys(args).length ? JSON.stringify(args) : "(no arguments)";
+  const kind =
+    annotations.consequentialHint ? "Consequential page tool" : "Page action";
+  const approved = await confirmAction(`${kind}: run "${toolMeta.name}"?`, [
+    `Tab: ${truncate(tab.title || tab.url, 70)} (#${tab.id}${tab.active ? ", active" : ", background"})`,
+    `Origin: ${toolMeta.origin}`,
+    `Args: ${argPreview.slice(0, 180)}`,
+    ...(toolMeta.description ?
+      [`Effect: ${toolMeta.description.slice(0, 140)}`]
+    : []),
+  ]);
+
+  if (!approved) {
+    return {
+      ...makeToolResult({
+        ok: true,
         found: false,
         summary: "cancelled by user",
-        text: JSON.stringify({ cancelled: true, tool: toolMeta.name }),
         data: { cancelled: true, tool: toolMeta.name },
-      };
-    }
+      }),
+      cancelled: true,
+      text: JSON.stringify({ cancelled: true, tool: toolMeta.name }),
+    };
   }
 
   const targetFrameId = Number.isInteger(toolMeta.frameId) ? toolMeta.frameId : 0;
 
-  const [{ result }] = await chrome.scripting.executeScript({
+  const scriptResults = await chrome.scripting.executeScript({
     target: { tabId, frameIds: [targetFrameId] },
     world: "MAIN",
-    args: [toolMeta.name, toolMeta.origin || "", args],
-    func: async (targetName, targetOrigin, inputArgs) => {
+    args: [toolMeta.name, toolMeta.origin || "", args, WEBMCP_TIMEOUT_MS],
+    func: async (targetName, targetOrigin, inputArgs, timeoutMs) => {
+      const withTimeout = (promise, label) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`${label} timed out.`)), timeoutMs),
+          ),
+        ]);
+
       const mc = document.modelContext;
       if (
         !mc ||
@@ -407,30 +421,32 @@ export async function executeWebMcpTool(
         };
       }
 
-      const tools = await mc.getTools();
-      const match =
-        tools.find(
-          (t) =>
-            t.name === targetName &&
-            (!targetOrigin || t.origin === targetOrigin),
-        ) || tools.find((t) => t.name === targetName);
+      const tools = await withTimeout(mc.getTools(), "WebMCP getTools");
+      const match = tools.find(
+        (t) =>
+          t.name === targetName &&
+          (!targetOrigin || (t.origin || location.origin) === targetOrigin),
+      );
 
       if (!match) {
         return {
           ok: false,
-          error: `WebMCP tool "${targetName}" is no longer registered on this page.`,
+          error: `WebMCP tool "${targetName}" is no longer registered for origin "${targetOrigin || location.origin}".`,
         };
       }
 
       try {
-        const value = await mc.executeTool(match, inputArgs ?? {});
+        const value = await withTimeout(
+          mc.executeTool(match, inputArgs ?? {}),
+          `WebMCP executeTool(${targetName})`,
+        );
         return { ok: true, value };
       } catch (err) {
         if (String(err?.message || "").startsWith("Failed to parse input")) {
           try {
-            const value = await mc.executeTool(
-              match,
-              JSON.stringify(inputArgs ?? {}),
+            const value = await withTimeout(
+              mc.executeTool(match, JSON.stringify(inputArgs ?? {})),
+              `WebMCP executeTool(${targetName})`,
             );
             return { ok: true, value };
           } catch (innerErr) {
@@ -442,7 +458,12 @@ export async function executeWebMcpTool(
     },
   });
 
-  if (!result?.ok) {
+  const result = scriptResults?.[0]?.result;
+  if (!result) {
+    throw new Error("Target frame unloaded before WebMCP tool returned.");
+  }
+
+  if (!result.ok) {
     throw new Error(result?.error || `Failed to execute "${toolMeta.name}".`);
   }
 
@@ -488,24 +509,24 @@ export async function executeWebMcpTool(
   }
 
   const { text: bounded, truncated } = truncateResultText(rawString);
-  const finalText =
-    annotations.untrustedContentHint ? spotlightUntrusted(bounded) : bounded;
+  const finalText = spotlightUntrusted(bounded);
 
-  const zeroMatch =
-    parsedObj?.found === false || parsedObj?.highlightedCount === 0;
+  const zeroMatch = parsedObj?.found === false;
   const summary =
     zeroMatch ?
       "0 matches (not found)"
-    : `${bounded.length} chars${truncated ? " (truncated)" : ""}${annotations.untrustedContentHint ? " · spotlighted" : ""}`;
+    : `${bounded.length} chars${truncated ? " (truncated)" : ""} · spotlighted`;
 
   return {
-    ok: true,
+    ...makeToolResult({
+      ok: true,
+      found: !zeroMatch,
+      summary,
+      data: result.value,
+    }),
     cancelled: false,
-    found: !zeroMatch,
-    summary,
     text: finalText,
-    data: result.value,
-    spotlighted: Boolean(annotations.untrustedContentHint),
+    spotlighted: true,
     truncated,
   };
 }
@@ -513,8 +534,16 @@ export async function executeWebMcpTool(
 // ---------- Built-In Demo Tool Injector (3 Live Test Tools) ----------
 
 export async function toggleDemoWebMcpTools(tabId) {
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [0] },
+  const tab = await getTabById(tabId);
+  if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
+    return {
+      ok: false,
+      error: "Cannot inject WebMCP demo tools on a missing, restricted, or inactive tab.",
+    };
+  }
+
+  const scriptResults = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, frameIds: [0] },
     world: "MAIN",
     func: async () => {
       const mc = document.modelContext;
@@ -752,6 +781,7 @@ export async function toggleDemoWebMcpTools(tabId) {
     },
   });
 
+  const result = scriptResults?.[0]?.result;
   if (!result?.ok) {
     throw new Error(result?.error || "Failed to toggle demo WebMCP tools.");
   }
