@@ -33,10 +33,9 @@ Items below are intentionally deferred out of the current headless backend and s
 - **Goal:** Embed individual `Summarizer` bullet points across multiple tabs, pair matching claims via cosine similarity, and pass aligned claim pairs to Gemma 4 to produce a structured contradiction/delta matrix.
 - **Why deferred:** Builds on top of multi-tab Map-Reduce (`read_tabs`) once baseline multi-tab summarization is stable.
 
-### 6. Always-On Side-Panel "Reflex Bar"
+### 6. Always-On Side-Panel "Reflex Bar" *(Shipped in v1.2)*
 
-- **Goal:** Render zero-Gemma contextual action chips in the side panel driven purely by background `SemanticEmbedder`, `LanguageDetector`, and `WebMCP` signals (e.g., detected Swedish page, duplicate tabs open, WebMCP tools available).
-- **Why deferred:** UI-layer feature to evaluate after the unified composer workflow is tested in daily use.
+- **Status:** Implemented as `#reflexBar` above the floating glass console dock, driven by live selection, available-only `LanguageDetector` (Swedish tab detection), active-tab WebMCP tool counts, and exact duplicate tab checks with zero Gemma GPU contention.
 
 ### 7. OCR-Indexed External Memory ("Pinned Snips")
 
@@ -57,6 +56,17 @@ Items below are intentionally deferred out of the current headless backend and s
 
 - **Goal:** Debounced English-only `Proofreader` toast that triggers automatically when highlighting text inside editable inputs (`<textarea>`, `<input>`, `contenteditable`).
 - **Why deferred:** Requires lightweight content-script selection listeners across frames and unobtrusive toast UX without disrupting typing.
+
+### 11. Phase 2: Antigravity Companion Sidecar & MCP Bridge (`127.0.0.1`)
+
+- **Goal:** Connect the Chrome side panel to Antigravity 2.0 via a lightweight localhost Companion Sidecar + MCP Plugin (mirroring the Perchance Weld bridge architecture):
+  - **Antigravity → Extension**: Expose open-tab semantic search, live WebMCP tool execution, and 0-token local OCR/Summarizer as Antigravity MCP tools.
+  - **Extension → Antigravity**: One-click "Escalate to Antigravity" action from the side panel to spawn or continue a workspace conversation via `ConversationService` (`CreateConversation`) with attached tab/capture context.
+- **Why deferred:** Phase 2 integration after the Nordic Cockpit UI upgrade is verified in daily use.
+
+### 12. Final Brand Identity Pass
+
+- **Goal:** Replace the working placeholder name (`BRAND.name` in `src/core.js`, `manifest.json`, and `icons/`) once final naming and mark direction are chosen.
 
 ---
 

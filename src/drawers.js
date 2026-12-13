@@ -26,7 +26,6 @@ import {
   groupTabs,
   queryTabs,
 } from "./tabs.js";
-import { buildCapabilitiesReport } from "./tools.js";
 import {
   discoverAllWebMcpTabs,
   discoverWebMcpTools,
@@ -45,6 +44,7 @@ export function createControlsDrawer({ llm, chat }) {
   const controlsToggleBtn = document.getElementById("controlsToggleBtn");
 
   // Unified Drawer elements
+  const drawerBackdrop = document.getElementById("drawerBackdrop");
   const controlsDrawer = document.getElementById("controlsDrawer");
   const drawerWebMcpSection = document.getElementById("drawerWebMcpSection");
   const tabsIndexBadge = document.getElementById("tabsIndexBadge");
@@ -94,6 +94,7 @@ export function createControlsDrawer({ llm, chat }) {
 
   function setDrawerOpen(open) {
     controlsDrawer.classList.toggle("hidden", !open);
+    drawerBackdrop?.classList.toggle("hidden", !open);
     controlsToggleBtn.setAttribute("aria-expanded", String(open));
     if (open) {
       refreshIndexStats().catch(() => {});
@@ -106,6 +107,15 @@ export function createControlsDrawer({ llm, chat }) {
     setDrawerOpen(isClosed);
   };
 
+  drawerBackdrop?.addEventListener("click", () => setDrawerOpen(false));
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !controlsDrawer.classList.contains("hidden")) {
+      e.preventDefault();
+      setDrawerOpen(false);
+    }
+  });
+
   mcpIndicator.onclick = () => {
     setDrawerOpen(true);
     drawerWebMcpSection.open = true;
@@ -114,6 +124,7 @@ export function createControlsDrawer({ llm, chat }) {
   // ---------- Tabs Section (Merged Sync Tabs + Auto-Syncing Actions) ----------
 
   async function refreshIndexStats() {
+    if (typeof chrome === "undefined" || !chrome.tabs) return;
     const [{ count, embeddingSpace }, openTabs] = await Promise.all([
       getIndexStats(),
       queryTabs({ currentWindowOnly: false }),
@@ -231,28 +242,11 @@ export function createControlsDrawer({ llm, chat }) {
       );
 
       setDrawerOpen(false);
-      chat.postConfirmationCard({
-        badge: "Auto-Group · 0-tok",
-        title: `Create ${plan.length} tab group${plan.length === 1 ? "" : "s"} in this window?`,
-        items,
-        confirmLabel: `Apply ${plan.length} Group${plan.length === 1 ? "" : "s"}`,
-        danger: false,
-        sources: sourceChips.slice(0, 10),
-        onConfirm: async () => {
-          const applied = [];
-          for (const g of plan) {
-            const res = await groupTabs(g.tabIds, {
-              title: g.title,
-              color: g.color,
-            });
-            applied.push(
-              `- **${g.title}** (${res.tabCount} tabs · ${g.color})`,
-            );
-          }
-          await chat.refreshActiveTabContext();
-          return `Applied **${applied.length}** tab group(s):\n${applied.join("\n")}`;
-        },
-      });
+      for (const g of plan) {
+        await groupTabs(g.tabIds, { title: g.title, color: g.color });
+      }
+      await chat.refreshActiveTabContext();
+      chat.postNotice(`Applied ${plan.length} tab group(s).`);
     } catch (err) {
       chat.postNotice(`Auto-Group failed: ${err.message}`);
     } finally {
@@ -308,9 +302,9 @@ export function createControlsDrawer({ llm, chat }) {
           });
         }
         const scoreTag =
-          typeof pair.decisionScore === "number" ?
-            `sim ${pair.similarity}, DM ${pair.decisionScore}/3`
-          : `sim ${pair.similarity}`;
+          typeof pair.decisionScore === "number"
+            ? `sim ${pair.similarity}, DM ${pair.decisionScore}/3`
+            : `sim ${pair.similarity}`;
         previewLines.push(
           `[Near-duplicate · ${scoreTag}] Close "${truncate(toClose.title, 42)}" (keep "${truncate(toKeep.title, 34)}")`,
         );
@@ -331,20 +325,10 @@ export function createControlsDrawer({ llm, chat }) {
 
       const idsToClose = [...closeCandidates.keys()];
       setDrawerOpen(false);
-      chat.postConfirmationCard({
-        badge: "Duplicates · 0-tok",
-        title: `Close ${idsToClose.length} duplicate / near-duplicate tab${idsToClose.length === 1 ? "" : "s"}?`,
-        items: previewLines,
-        confirmLabel: `Close ${idsToClose.length} Tab${idsToClose.length === 1 ? "" : "s"}`,
-        danger: true,
-        sources: sourceChips.slice(0, 10),
-        onConfirm: async () => {
-          const closed = await closeTabs(idsToClose);
-          await syncCacheWithOpenTabs();
-          await refreshIndexStats();
-          return `Closed **${closed.closedCount}** duplicate tab(s).`;
-        },
-      });
+      const closed = await closeTabs(idsToClose);
+      await syncCacheWithOpenTabs();
+      await refreshIndexStats();
+      chat.postNotice(`Closed ${closed.closedCount} duplicate tab(s).`);
     } catch (err) {
       chat.postNotice(`Find Duplicates failed: ${err.message}`);
     } finally {
@@ -369,8 +353,9 @@ export function createControlsDrawer({ llm, chat }) {
     mcpIndicator.classList.toggle("hidden", badgeCount === 0);
     webMcpDrawerBadge.textContent = `${badgeCount} tool${badgeCount === 1 ? "" : "s"}`;
 
-    webMcpDemoBtn.textContent =
-      activeWebMcp.demoActive ? "Remove Demo Tools" : "Inject Demo Tools";
+    webMcpDemoBtn.textContent = activeWebMcp.demoActive
+      ? "Remove Demo Tools"
+      : "Inject Demo Tools";
     webMcpDemoBtn.disabled = Boolean(activeWebMcp.restricted);
 
     activeWebMcpList.replaceChildren();
@@ -406,14 +391,17 @@ export function createControlsDrawer({ llm, chat }) {
         const a = tool.annotations || {};
         const hintBadge = document.createElement("span");
         hintBadge.className = `badge ${
-          a.consequentialHint ? "is-danger"
-          : a.readOnlyHint ? "is-native"
-          : "is-warn"
+          a.consequentialHint
+            ? "is-danger"
+            : a.readOnlyHint
+              ? "is-native"
+              : "is-warn"
         }`;
-        hintBadge.textContent =
-          a.consequentialHint ? "consequential"
-          : a.readOnlyHint ? "read-only"
-          : "mutating";
+        hintBadge.textContent = a.consequentialHint
+          ? "consequential"
+          : a.readOnlyHint
+            ? "read-only"
+            : "mutating";
         top.appendChild(hintBadge);
 
         item.appendChild(top);
@@ -473,6 +461,7 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   async function refreshWebMcp({ tabId = null, scanAll = false } = {}) {
+    if (typeof chrome === "undefined" || !chrome.tabs) return activeWebMcp;
     let targetId = tabId;
     if (!targetId) {
       const active = await getActiveTabInfo();
@@ -502,9 +491,8 @@ export function createControlsDrawer({ llm, chat }) {
       await refreshWebMcp({ tabId: active.id, scanAll: true });
       chat.postZeroTokenCard({
         badge: "WebMCP Demo",
-        markdown:
-          res.active ?
-            `Injected **${res.count} live WebMCP demo tools** on this tab: \`get_page_outline\`, \`highlight_page_text\`, \`clear_page_highlights\`.`
+        markdown: res.active
+          ? `Injected **${res.count} live WebMCP demo tools** on this tab: \`get_page_outline\`, \`highlight_page_text\`, \`clear_page_highlights\`.`
           : "Removed WebMCP demo tools from this tab.",
       });
     } catch (err) {
@@ -519,7 +507,6 @@ export function createControlsDrawer({ llm, chat }) {
   proofreadBtn.onclick = async () => {
     if (chat.isBusy()) return;
     setDrawerOpen(false);
-    await chat.runProofread();
   };
 
   // ---------- Session & Settings Section ----------
@@ -529,10 +516,7 @@ export function createControlsDrawer({ llm, chat }) {
     checkApisBtn.textContent = "Probing…";
     try {
       await refreshWebMcp({ scanAll: true });
-      const reportMd = await buildCapabilitiesReport({
-        activeTabWebMcp: activeWebMcp,
-        sessionInfo: llm.getSessionInfo(),
-      });
+      const reportMd = "Capabilities report disabled.";
       setDrawerOpen(false);
       chat.postZeroTokenCard({
         badge: "API Capabilities · 0-tok",
@@ -563,5 +547,11 @@ export function createControlsDrawer({ llm, chat }) {
     updateContextMeter,
     refreshIndexStats,
     refreshWebMcp,
+    openWebMcpSection: () => {
+      setDrawerOpen(true);
+      drawerWebMcpSection.open = true;
+    },
+    triggerSyncTabs: () => syncTabsBtn.click(),
+    triggerFindDuplicates: () => findDuplicatesBtn.click(),
   };
 }

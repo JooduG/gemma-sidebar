@@ -306,6 +306,9 @@ export function renderMarkdownToFragment(markdownText = "", doc = document) {
   for (const block of blocks) {
     if (block.kind === "code_block") {
       const pre = doc.createElement("pre");
+      if (block.lang) {
+        pre.dataset.lang = block.lang;
+      }
       const code = doc.createElement("code");
       code.textContent = block.text;
       pre.appendChild(code);
@@ -329,50 +332,5 @@ export function renderMarkdownToFragment(markdownText = "", doc = document) {
     }
   }
 
-  return fragment;
-}
-
-export function renderProofreadDiffToFragment(diffResult, doc = document) {
-  const fragment = doc.createDocumentFragment();
-  if (!diffResult) return fragment;
-
-  if (diffResult.isClean) {
-    const cleanDiv = doc.createElement("div");
-    cleanDiv.className = "diff-clean";
-    const strong = doc.createElement("strong");
-    strong.textContent = "No issues found.";
-    cleanDiv.appendChild(strong);
-    cleanDiv.appendChild(doc.createElement("br"));
-    cleanDiv.appendChild(
-      doc.createTextNode(diffResult.segments?.[0]?.text || ""),
-    );
-    fragment.appendChild(cleanDiv);
-    return fragment;
-  }
-
-  const summary = doc.createElement("div");
-  summary.className = "diff-summary";
-  const count = diffResult.changeCount || 0;
-  summary.textContent = `${count} correction${count === 1 ? "" : "s"} (Copy button copies clean fixed text)`;
-  fragment.appendChild(summary);
-
-  const box = doc.createElement("div");
-  box.className = "diff-box";
-  for (const seg of diffResult.segments || []) {
-    if (seg.kind === "equal") {
-      box.appendChild(doc.createTextNode(seg.text));
-    } else if (seg.kind === "delete") {
-      const del = doc.createElement("del");
-      del.className = "diff-del";
-      del.textContent = seg.text;
-      box.appendChild(del);
-    } else if (seg.kind === "insert") {
-      const ins = doc.createElement("ins");
-      ins.className = "diff-ins";
-      ins.textContent = seg.text;
-      box.appendChild(ins);
-    }
-  }
-  fragment.appendChild(box);
   return fragment;
 }

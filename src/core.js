@@ -1,5 +1,13 @@
-// Zero-import shared foundation: constants, URL/date/text utilities,
+// Zero-import shared foundation: brand identity, constants, URL/date/text utilities,
 // and vector math + clustering.
+
+export const BRAND = Object.freeze({
+  name: "Varde",
+  subtitle: "On-Device Browser Cockpit",
+  modelBadge: "Gemma 4",
+  zeroBadge: "0-tok",
+  composerPlaceholder: "Ask Gemma 4… (@ to attach tab, Ctrl+V image)",
+});
 
 export const LLM_CONTEXT_QUOTA_DEFAULT = 9216;
 export const LLM_COMPACTION_THRESHOLD = 0.75;

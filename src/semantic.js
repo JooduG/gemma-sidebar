@@ -56,7 +56,8 @@ function transactionComplete(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted."));
+    tx.onabort = () =>
+      reject(tx.error || new Error("IndexedDB transaction aborted."));
   });
 }
 
@@ -396,12 +397,10 @@ function computeRankScore(candidate, hasDecision) {
 
   const decisionNorm = Math.max(0, Math.min(1, candidate.decisionScore / 3));
   const directAnswerBonus =
-    (
-      candidate.directAnswer &&
-      (candidate.decisionScore >= 1.1 || candidate.cosineScore >= 0.32)
-    ) ?
-      0.08
-    : 0;
+    candidate.directAnswer &&
+    (candidate.decisionScore >= 1.1 || candidate.cosineScore >= 0.32)
+      ? 0.08
+      : 0;
 
   return Number(
     (
@@ -413,184 +412,16 @@ function computeRankScore(candidate, hasDecision) {
   );
 }
 
-async function rerankWithDecisionModel(cleanQuery, candidates) {
-  if (typeof DecisionModel === "undefined" || !candidates.length) {
-    return { used: false, reason: "DecisionModel unavailable" };
-  }
-
-  const { modelQuery, translatedFromSv } =
-    await resolveEnglishModelQuery(cleanQuery);
-  const safeQuery = truncate(modelQuery, 240);
-
-  const schema = {
-    expectedInputs: [{ type: "text", languages: ["en"] }],
-    questions: [
-      {
-        id: "relevance",
-        type: "score",
-        prompt: `The user is searching their open browser tabs for: ${safeQuery}. How closely does this tab excerpt match what they want?`,
-        options: [
-          { label: "0", description: "Completely unrelated topic" },
-          {
-            label: "1",
-            description: "Loosely related area, does not answer the query",
-          },
-          {
-            label: "2",
-            description: "Relevant page discussing the requested topic",
-          },
-          {
-            label: "3",
-            description:
-              "Direct match containing the exact information requested",
-          },
-        ],
-      },
-      {
-        id: "direct_answer",
-        type: "boolean",
-        prompt: `Does this tab excerpt directly match or answer the search query ${safeQuery}?`,
-      },
-    ],
-  };
-
-  let model = null;
-  try {
-    if (typeof DecisionModel.availability === "function") {
-      const avail = await DecisionModel.availability(schema);
-      if (avail === "unavailable") {
-        return { used: false, reason: "DecisionModel unavailable for schema" };
-      }
-    }
-
-    model = await DecisionModel.create(schema);
-
-    let scoredCount = 0;
-    for (const candidate of candidates) {
-      const webMcpLine =
-        candidate.webMcpToolNames?.length ?
-          `\nWebMCP tools: ${candidate.webMcpToolNames.join(", ")}`
-        : "";
-      const input = `Tab title: ${candidate.title}\nURL: ${candidate.url}${webMcpLine}\nExcerpt:\n${candidate.snippet}`;
-      try {
-        const res = await model.decide(input);
-        const rel = res?.relevance;
-        const ans = res?.direct_answer;
-        const score = extractDecisionScore(rel, 4);
-
-        if (score !== null) {
-          candidate.decisionScore = Number(score.toFixed(2));
-          if (ans?.label != null) {
-            candidate.directAnswer = ans.label === "true";
-          }
-          scoredCount++;
-        }
-      } catch (err) {
-        console.warn("[DecisionModel] decide() failed for candidate:", err);
-      }
-    }
-
-    return { used: scoredCount > 0, scoredCount, translatedFromSv };
-  } catch (err) {
-    console.warn("[DecisionModel] Rerank skipped:", err);
-    return { used: false, reason: err?.message || String(err) };
-  } finally {
-    model?.destroy?.();
-  }
-}
-
-async function verifyDuplicatePairsWithDecisionModel(pairs) {
-  if (typeof DecisionModel === "undefined" || !pairs.length) {
-    return { used: false, verifiedCount: 0 };
-  }
-
-  const schema = {
-    expectedInputs: [{ type: "text", languages: ["en"] }],
-    questions: [
-      {
-        id: "duplicate_score",
-        type: "score",
-        prompt:
-          "Are these two browser tabs effectively duplicates or covering the exact same article/page/task?",
-        options: [
-          { label: "0", description: "Different topics or distinct pages" },
-          {
-            label: "1",
-            description: "Related topic, but distinct complementary content",
-          },
-          {
-            label: "2",
-            description:
-              "Heavy overlap / near-duplicate coverage of the same subject",
-          },
-          {
-            label: "3",
-            description: "Same page, mirror, or redundant duplicate tab",
-          },
-        ],
-      },
-      {
-        id: "is_duplicate",
-        type: "boolean",
-        prompt:
-          "Would closing one of these two tabs lose no essential unique information because they are near-duplicates?",
-      },
-    ],
-  };
-
-  let model = null;
-  try {
-    if (typeof DecisionModel.availability === "function") {
-      const avail = await DecisionModel.availability(schema);
-      if (avail === "unavailable") {
-        return { used: false, verifiedCount: 0 };
-      }
-    }
-
-    model = await DecisionModel.create(schema);
-    let verifiedCount = 0;
-
-    for (const pair of pairs) {
-      const input = [
-        `Tab A: "${pair.a.title}" (${pair.a.url})`,
-        `Excerpt A: ${truncate(pair.a.preview, 320)}`,
-        ``,
-        `Tab B: "${pair.b.title}" (${pair.b.url})`,
-        `Excerpt B: ${truncate(pair.b.preview, 320)}`,
-      ].join("\n");
-
-      try {
-        const res = await model.decide(input);
-        const score = extractDecisionScore(res?.duplicate_score, 4);
-        if (score !== null) {
-          pair.decisionScore = Number(score.toFixed(2));
-          pair.decisionConfirmed =
-            res?.is_duplicate?.label === "true" || score >= 1.8;
-          verifiedCount++;
-        }
-      } catch (err) {
-        console.warn("[DecisionModel] Duplicate verify failed:", err);
-      }
-    }
-
-    return { used: verifiedCount > 0, verifiedCount };
-  } catch (err) {
-    console.warn("[DecisionModel] Duplicate verification skipped:", err);
-    return { used: false, verifiedCount: 0 };
-  } finally {
-    model?.destroy?.();
-  }
-}
-
 // ---------- Tab Indexing (Chunks + Centroid + WebMCP Tool Descriptions) ----------
 
 function buildWebMcpChunkText(title, url, toolSummaries) {
   if (!toolSummaries?.length) return "";
   const lines = toolSummaries.map((t) => {
-    const mode =
-      t.consequential ? "consequential"
-      : t.readOnly ? "read-only"
-      : "mutating";
+    const mode = t.consequential
+      ? "consequential"
+      : t.readOnly
+        ? "read-only"
+        : "mutating";
     return `- ${t.name} (${mode}): ${t.description || t.title || "WebMCP page tool"}`;
   });
   return `WebMCP tools on "${truncate(title || url, 80)}":\n${lines.join("\n")}`.slice(
@@ -607,10 +438,9 @@ function getRecordCentroid(record) {
   const pageVectors = (record?.chunks || [])
     .filter((c) => c.kind !== "webmcp")
     .map((c) => c.vector);
-  const vectors =
-    pageVectors.length ? pageVectors : (
-      (record?.chunks || []).map((c) => c.vector)
-    );
+  const vectors = pageVectors.length
+    ? pageVectors
+    : (record?.chunks || []).map((c) => c.vector);
   return computeCentroid(vectors);
 }
 
@@ -640,9 +470,8 @@ async function indexLiveTab(tab, { force = false } = {}) {
   ]);
 
   const webMcpTools = summarizeWebMcpTools(webMcpScan?.tools || []);
-  const rawChunks =
-    pageText ?
-      chunkText(pageText, tab.title)
+  const rawChunks = pageText
+    ? chunkText(pageText, tab.title)
     : [`Title: ${tab.title || "(untitled)"}\nURL: ${url}`];
 
   const chunks = [];
@@ -933,7 +762,6 @@ export async function semanticSearchTabs({
   let rerankInfo = { used: false };
 
   if (useDecisionRerank && rerankPool.length) {
-    rerankInfo = await rerankWithDecisionModel(cleanQuery, rerankPool);
   }
 
   for (const hit of rerankPool) {
@@ -947,19 +775,19 @@ export async function semanticSearchTabs({
     tabId: hit.tabId,
     title: hit.title,
     url: hit.url,
-    status:
-      hit.isInactive ?
-        `INACTIVE (discarded by Chrome — focusing reloads it; source: ${hit.indexSource}${hit.cachedAt ? `, cached ${hit.cachedAt}` : ""})`
-      : hit.active ? "active"
-      : "loaded-background",
+    status: hit.isInactive
+      ? `INACTIVE (discarded by Chrome — focusing reloads it; source: ${hit.indexSource}${hit.cachedAt ? `, cached ${hit.cachedAt}` : ""})`
+      : hit.active
+        ? "active"
+        : "loaded-background",
     isInactive: hit.isInactive,
     matchedKind: hit.matchedKind,
     ...(hit.webMcpToolNames.length ? { webMcpTools: hit.webMcpToolNames } : {}),
     rankScore: hit.rankScore,
     cosineScore: hit.cosineScore,
-    ...(typeof hit.decisionScore === "number" ?
-      { decisionScore: hit.decisionScore }
-    : {}),
+    ...(typeof hit.decisionScore === "number"
+      ? { decisionScore: hit.decisionScore }
+      : {}),
     weakMatch: hit.weakMatch,
     snippet: hit.snippet,
   }));
@@ -997,8 +825,9 @@ export async function getTabTopChunks({
   if (!ids.length) return [];
 
   const cleanQuery = sanitizeQuery(query);
-  const queryVec =
-    cleanQuery ? await embedSingle(cleanQuery, "retrieval-query") : null;
+  const queryVec = cleanQuery
+    ? await embedSingle(cleanQuery, "retrieval-query")
+    : null;
   const cap = Math.max(1, Math.min(4, Number(maxChunksPerTab) || 2));
 
   const allTabs = await chrome.tabs.query({});
@@ -1095,30 +924,6 @@ export async function getTabTopChunks({
     }
   }
 
-  if (cleanQuery && useDecisionRerank && rerankCandidates.length) {
-    const rerankRes = await rerankWithDecisionModel(
-      cleanQuery,
-      rerankCandidates.slice(0, 12),
-    );
-    if (rerankRes.used) {
-      for (const item of rerankCandidates) {
-        if (typeof item.decisionScore === "number") {
-          item._chunkRef.decisionScore = item.decisionScore;
-          item._chunkRef.directAnswer = Boolean(item.directAnswer);
-        }
-      }
-      for (const tabEntry of outputs) {
-        if (tabEntry.chunks?.length > 1) {
-          tabEntry.chunks.sort(
-            (a, b) =>
-              (b.decisionScore ?? -1) - (a.decisionScore ?? -1) ||
-              (b.cosineScore ?? -1) - (a.cosineScore ?? -1),
-          );
-        }
-      }
-    }
-  }
-
   return outputs;
 }
 
@@ -1209,37 +1014,34 @@ export async function findSemanticDuplicateTabs({
     getVector: (item) => item.centroid,
   });
 
-  const candidatePairs = rawPairs
-    .slice(0, 12)
-    .map((p) => ({
-      similarity: p.similarity,
-      exactCanonicalUrl: p.a.url === p.b.url,
-      a: p.a,
-      b: p.b,
-      decisionScore: null,
-      decisionConfirmed: null,
-    }));
+  const candidatePairs = rawPairs.slice(0, 12).map((p) => ({
+    similarity: p.similarity,
+    exactCanonicalUrl: p.a.url === p.b.url,
+    a: p.a,
+    b: p.b,
+    decisionScore: null,
+    decisionConfirmed: null,
+  }));
 
   let verification = { used: false, verifiedCount: 0 };
   if (verifyWithDecisionModel && candidatePairs.length) {
-    verification = await verifyDuplicatePairsWithDecisionModel(candidatePairs);
   }
 
   const verifiedPairs = candidatePairs
     .filter((p) =>
-      verification.used ?
-        p.exactCanonicalUrl || p.decisionConfirmed !== false
-      : true,
+      verification.used
+        ? p.exactCanonicalUrl || p.decisionConfirmed !== false
+        : true,
     )
     .map((p) => ({
       similarity: p.similarity,
       exactCanonicalUrl: p.exactCanonicalUrl,
-      ...(typeof p.decisionScore === "number" ?
-        { decisionScore: p.decisionScore }
-      : {}),
-      ...(p.decisionConfirmed !== null ?
-        { decisionConfirmed: p.decisionConfirmed }
-      : {}),
+      ...(typeof p.decisionScore === "number"
+        ? { decisionScore: p.decisionScore }
+        : {}),
+      ...(p.decisionConfirmed !== null
+        ? { decisionConfirmed: p.decisionConfirmed }
+        : {}),
       tabA: {
         tabId: p.a.tabId,
         title: p.a.title,

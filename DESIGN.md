@@ -1,0 +1,117 @@
+---
+version: alpha
+name: Varde
+description: On-device Chrome AI side-panel.
+colors:
+  bg-1: "oklch(0.173 0.022 263.72)"
+  bg-2: "oklch(0.215 0.038 273.77)"
+  bg-3: "oklch(0.242 0.054 286.33)"
+  bg-4: "oklch(0.26 0.048 259.93)"
+  chalk: "oklch(0.205 0 0)"
+  gunmetal: "oklch(0.3 0.015 240)"
+  frozen: "oklch(0.6 0.03 235)"
+  frisk: "oklch(0.85 0.02 245)"
+  blue: "oklch(0.67 0.16 258)"
+  teal: "oklch(0.75 0.13 196)"
+  yellow: "oklch(0.87 0.16 90)"
+  red: "oklch(0.64 0.21 25)"
+  pink: xxx
+  purple: xxx
+typography:
+  heading:
+    fontFamily: '"Ubuntu Sans", "Inter", system-ui, sans-serif'
+    fontSize: 1rem
+    fontWeight: 600
+    lineHeight: 1.5
+  body:
+    fontFamily: '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif'
+    fontSize: 0.875rem
+    fontWeight: 400
+    lineHeight: 1.5
+    fontFeature: '"cv02", "cv03", "cv04", "cv05", "cv06", "cv08", "dlig", "tnum"'
+  label:
+    fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace'
+    fontSize: 0.75rem
+    fontWeight: 700
+    lineHeight: 1.333
+    letterSpacing: 0.08em
+    textTransform: uppercase
+  mono:
+    fontFamily: '"JetBrains Mono", ui-monospace, Consolas, monospace'
+    fontSize: 0.75rem
+    fontWeight: 400
+    lineHeight: 1.333
+    fontFeature: '"zero", "ss01", "tnum"'
+spacing:
+  tight: 0.5rem
+  standard: 1rem
+rounded:
+  sharp: 0.5rem
+  standard: 1rem
+  pill: 9999px
+motion:
+  fast:
+    duration: 150ms
+    timingFunction: "cubic-bezier(0.23, 1, 0.32, 1)"
+  standard:
+    duration: 300ms
+    timingFunction: "cubic-bezier(0.32, 0.72, 0, 1)"
+components:
+  panel:
+    background: "{colors.chalk}"
+    borderRadius: "{rounded.standard}"
+    padding: "{spacing.standard}"
+    boxShadow: "0 0.75rem 2rem color-mix(in oklch, {colors.bg-1} 72%, transparent)"
+  input:
+    background: "{colors.chalk}"
+    color: "{colors.frisk}"
+    typography: "{typography.body}"
+    borderRadius: "{rounded.sharp}"
+    padding: "{spacing.tight}"
+  button:
+    background: "{colors.chalk}"
+    color: "{colors.frisk}"
+    typography: "{typography.label}"
+    borderRadius: "{rounded.pill}"
+    padding: "{spacing.tight}"
+    transition: "{motion.fast}"
+  badge:
+    background: "{colors.chalk}"
+    color: "{colors.frozen}"
+    typography: "{typography.label}"
+    borderRadius: "{rounded.pill}"
+    padding: "{spacing.tight}"
+---
+
+# Varde Design System
+
+> "Depth is the ultimate luxury. Precision is the baseline of sovereignty."
+
+## Overview
+
+Varde is a matte-obsidian Chrome side panel built on native Chromium primitives (`appearance: base-select`, `details::details-content`, `[popover]`, `<dialog>`, `field-sizing: content`, View Transitions). `{colors.blue}` marks Gemma 4 inference; `{colors.teal}` marks zero-token Chrome APIs (`Summarizer`, `Writer`, `Rewriter`, `Proofreader`, WebMCP).
+
+## Typography
+
+| Role | Token | Job |
+| :--- | :--- | :--- |
+| Heading | `{typography.heading}` | Section and panel titles |
+| Body | `{typography.body}` | Prose, AI Markdown, composer input |
+| Label | `{typography.label}` | Uppercase badges, tabs, eyebrows |
+| Mono | `{typography.mono}` | Telemetry, code, diffs, timestamps |
+
+## Layout
+
+- **Topbar**: Compact single-row header with title (`{typography.heading}`), status `{components.badge}`, and icon `{components.button}` triggers.
+- **Feed**: Scrollable conversation stream (`{typography.body}`) with `{typography.mono}` code/diff blocks and zero bordered mini-cards.
+- **Composer Dock**: Floating `{components.panel}` anchored at the bottom containing the `{components.input}` field and action `{components.button}` controls.
+- **Controls Sheet & Overlays**: Native `[popover]` and `<dialog>` containers styled as `{components.panel}` with `{spacing.tight}` internal rhythm.
+
+## Do's and Don'ts
+
+- **Do**: Derive all tinted surfaces and borders from `{colors.chalk}` + `color-mix()` rather than inventing new neutrals.
+- **Do**: Pair solid `{colors.blue}` and `{colors.teal}` fills with `{colors.chalk}` ink for WCAG AA contrast.
+- **Do**: Gate narrow-panel reflows with `@container` queries and respect `prefers-reduced-motion: reduce`.
+- **Do**: Lighten `:hover` surfaces via `color-mix()` and highlight `:focus-visible` rings with `{colors.blue}`.
+- **Don't**: Paint pure `#000` shadows or wrap nested list/trace rows in bordered mini-cards.
+- **Don't**: Use `ease-in` curves or bouncy overshoots.

@@ -1,8 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Local Gemma 4 Side Panel",
-  "version": "1.1",
-  "description": "Local on-device AI assistant and browser agent powered by Chrome's built-in Gemma 4.",
+  "name": "Varde — On-Device Browser Cockpit",
+  "version": "1.2",
+  "description": "Local on-device AI assistant and browser cockpit powered by Chrome's built-in Gemma 4 and zero-token Task APIs.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "sidePanel",
     "scripting",
@@ -13,6 +18,13 @@
   ],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Open Local Gemma 4" },
+  "action": {
+    "default_title": "Open Varde Cockpit",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
   "side_panel": { "default_path": "panel.html" }
 }
