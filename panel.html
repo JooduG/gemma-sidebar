@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local Gemma 4 Side Panel</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div
+        id="ctxMeter"
+        class="ctx-meter"
+        title="Gemma 4 context window (auto-compacts at 75% via 0-token Summarizer)">
+        <div class="ctx-label-row">
+          <span id="ctxLabel" class="ctx-label">Ctx 0 / 9.2k</span>
+          <span id="ctxCompactedTag" class="ctx-compacted hidden"
+            >compacted</span
+          >
+        </div>
+        <div class="ctx-bar" aria-hidden="true">
+          <div id="ctxBarFill" class="ctx-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          id="mcpIndicator"
+          type="button"
+          class="mcp-indicator hidden"
+          title="WebMCP tools discovered on open tabs">
+          MCP 0
+        </button>
+        <button
+          id="controlsToggleBtn"
+          type="button"
+          class="controls-toggle"
+          aria-expanded="false"
+          aria-controls="controlsDrawer">
+          Controls <span class="caret" aria-hidden="true">▾</span>
+        </button>
+      </div>
+    </header>
+
+    <section
+      id="controlsDrawer"
+      class="controls-drawer hidden"
+      aria-label="Controls and settings">
+      <details id="drawerTabsSection" class="drawer-section" open>
+        <summary class="drawer-summary">
+          <span class="drawer-title">Tabs</span>
+          <span id="tabsIndexBadge" class="drawer-badge">0 indexed</span>
+        </summary>
+        <div class="drawer-body">
+          <p id="tabsStatsLine" class="drawer-note">
+            Synced strictly to currently open tabs.
+          </p>
+          <div class="drawer-btn-row">
+            <button
+              id="syncTabsBtn"
+              type="button"
+              class="btn"
+              title="Index open tabs and scan WebMCP tools across all live tabs">
+              Sync Tabs
+            </button>
+            <button id="autoGroupBtn" type="button" class="btn">
+              Auto-Group
+            </button>
+            <button id="findDuplicatesBtn" type="button" class="btn">
+              Find Duplicates
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <details id="drawerWebMcpSection" class="drawer-section" open>
+        <summary class="drawer-summary">
+          <span class="drawer-title">WebMCP</span>
+          <span id="webMcpDrawerBadge" class="drawer-badge">0 tools</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="drawer-btn-row">
+            <button id="webMcpDemoBtn" type="button" class="btn">
+              Inject Demo Tools
+            </button>
+          </div>
+
+          <div class="webmcp-block">
+            <div class="sub-heading">Active tab</div>
+            <div id="activeWebMcpList" class="webmcp-list"></div>
+          </div>
+
+          <div class="webmcp-block">
+            <div class="sub-heading">All open tabs</div>
+            <div id="allWebMcpList" class="webmcp-list"></div>
+          </div>
+        </div>
+      </details>
+
+      <details id="drawerProofreadSection" class="drawer-section" open>
+        <summary class="drawer-summary">
+          <span class="drawer-title">Proofread</span>
+          <span class="drawer-badge">0-tok · EN</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="drawer-btn-row">
+            <button
+              id="proofreadBtn"
+              type="button"
+              class="btn btn-zero"
+              title="Proofread Capture, @Tab, Selection, or composer text locally at 0 Gemma tokens">
+              Proofread
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <details id="drawerSettingsSection" class="drawer-section" open>
+        <summary class="drawer-summary">
+          <span class="drawer-title">Session &amp; Settings</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="drawer-btn-row">
+            <button id="checkApisBtn" type="button" class="btn">
+              Check APIs
+            </button>
+            <button id="clearChatBtn" type="button" class="btn btn-danger">
+              Clear Chat
+            </button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <div
+      id="statusStrip"
+      class="status-strip hidden"
+      role="status"
+      aria-live="polite"></div>
+
+    <main id="chatFeed" class="chat-feed" aria-live="polite">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-title">Local Gemma 4</div>
+        <p class="empty-copy">
+          Use <strong>Chat</strong> for on-device Gemma 4 with tools and vision,
+          or switch to <strong>Summarize</strong>, <strong>Write</strong>, and
+          <strong>Rewrite</strong> for zero-token local runs. Type
+          <code>@</code> to attach any open tab, or press <code>Ctrl+V</code> to
+          stage a screenshot.
+        </p>
+      </div>
+    </main>
+
+    <section
+      id="captureTray"
+      class="capture-tray hidden"
+      aria-label="Staged capture">
+      <div class="capture-top">
+        <button
+          id="captureThumbBtn"
+          type="button"
+          class="capture-thumb-btn"
+          title="Open full-size capture in a new tab">
+          <img
+            id="captureThumbImg"
+            class="capture-thumb-img"
+            alt="Staged capture preview" />
+        </button>
+        <div class="capture-info">
+          <div id="captureTitle" class="capture-title">Capture</div>
+          <div class="capture-badges">
+            <span id="captureSourceBadge" class="badge">Tab</span>
+            <span id="captureResBadge" class="badge">1:1 native</span>
+          </div>
+        </div>
+        <button
+          id="captureDismissBtn"
+          type="button"
+          class="icon-btn"
+          title="Discard staged capture"
+          aria-label="Discard staged capture">
+          ×
+        </button>
+      </div>
+      <div class="capture-actions">
+        <button id="captureSaveBtn" type="button" class="btn btn-compact">
+          Save
+        </button>
+        <button id="captureCopyImgBtn" type="button" class="btn btn-compact">
+          Copy Img
+        </button>
+        <button id="captureCopyOcrBtn" type="button" class="btn btn-compact">
+          Copy OCR
+        </button>
+        <button
+          id="captureSummarizeBtn"
+          type="button"
+          class="btn btn-compact btn-zero">
+          → Summarize
+        </button>
+        <button
+          id="captureAskBtn"
+          type="button"
+          class="btn btn-compact btn-gemma">
+          Ask
+        </button>
+      </div>
+    </section>
+
+    <footer class="composer">
+      <div
+        id="mentionPopover"
+        class="mention-popover hidden"
+        role="listbox"
+        aria-label="Attach open tab">
+        <div id="mentionHeader" class="mention-header">Open tabs</div>
+        <div id="mentionList" class="mention-list"></div>
+      </div>
+
+      <div class="mode-tabs" role="tablist" aria-label="Composer mode">
+        <button
+          id="modeChatBtn"
+          type="button"
+          role="tab"
+          class="mode-tab is-active"
+          data-mode="chat"
+          aria-selected="true">
+          Chat
+        </button>
+        <button
+          id="modeSummarizeBtn"
+          type="button"
+          role="tab"
+          class="mode-tab"
+          data-mode="summarize"
+          aria-selected="false">
+          Summarize
+        </button>
+        <button
+          id="modeWriteBtn"
+          type="button"
+          role="tab"
+          class="mode-tab"
+          data-mode="write"
+          aria-selected="false">
+          Write
+        </button>
+        <button
+          id="modeRewriteBtn"
+          type="button"
+          role="tab"
+          class="mode-tab"
+          data-mode="rewrite"
+          aria-selected="false">
+          Rewrite
+        </button>
+      </div>
+
+      <div class="control-row">
+        <div id="scopeSlot" class="scope-slot">
+          <div id="scopePickerWrap" class="scope-picker-wrap">
+            <span class="scope-label">Scope</span>
+            <select
+              id="scopeSelect"
+              class="compact-select"
+              aria-label="Context scope">
+              <option value="view">View</option>
+              <option value="tab" selected>This Tab</option>
+              <option value="group">Group</option>
+              <option value="all">All Tabs</option>
+            </select>
+          </div>
+
+          <span id="sourcePill" class="source-pill hidden">
+            <span id="sourcePillText" class="source-pill-text"></span>
+            <button
+              id="sourcePillClearBtn"
+              type="button"
+              class="source-pill-clear hidden"
+              title="Clear override and return to Scope"
+              aria-label="Clear source override">
+              ×
+            </button>
+          </span>
+        </div>
+
+        <div class="right-controls">
+          <div id="chatControls" class="slot-pair">
+            <button
+              id="toolsToggleBtn"
+              type="button"
+              class="inline-toggle is-on"
+              aria-pressed="true"
+              title="Enable or disable the 6 consolidated browser & WebMCP tools">
+              Tools
+            </button>
+            <button
+              id="greedyToggleBtn"
+              type="button"
+              class="inline-toggle is-on"
+              aria-pressed="true"
+              title="MTP greedy decoding (samplingMode: most-predictable) vs standard sampling">
+              Greedy
+            </button>
+          </div>
+
+          <div id="summarizeControls" class="slot-pair hidden">
+            <select
+              id="sumTypeSelect"
+              class="compact-select"
+              aria-label="Summary format">
+              <option value="key-points" selected>Key Points</option>
+              <option value="tldr">TL;DR</option>
+              <option value="headline">Headline</option>
+              <option value="teaser">Teaser</option>
+            </select>
+            <select
+              id="sumLengthSelect"
+              class="compact-select"
+              aria-label="Summary length">
+              <option value="short">Short</option>
+              <option value="medium" selected>Medium</option>
+              <option value="long">Long</option>
+            </select>
+          </div>
+
+          <div id="writeControls" class="slot-pair hidden">
+            <select
+              id="writeToneSelect"
+              class="compact-select"
+              aria-label="Writer tone">
+              <option value="formal">Formal</option>
+              <option value="neutral" selected>Neutral</option>
+              <option value="casual">Casual</option>
+            </select>
+            <select
+              id="writeLengthSelect"
+              class="compact-select"
+              aria-label="Writer length">
+              <option value="short">Short</option>
+              <option value="medium" selected>Medium</option>
+              <option value="long">Long</option>
+            </select>
+          </div>
+
+          <div id="rewriteControls" class="slot-pair hidden">
+            <select
+              id="rewriteToneSelect"
+              class="compact-select"
+              aria-label="Rewriter tone">
+              <option value="more-formal">More formal</option>
+              <option value="as-is" selected>Same tone</option>
+              <option value="more-casual">More casual</option>
+            </select>
+            <select
+              id="rewriteLengthSelect"
+              class="compact-select"
+              aria-label="Rewriter length">
+              <option value="shorter">Shorter</option>
+              <option value="as-is" selected>Same length</option>
+              <option value="longer">Longer</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-box">
+        <div id="attachedChips" class="attached-chips hidden"></div>
+
+        <textarea
+          id="composerInput"
+          class="composer-input"
+          rows="1"
+          placeholder="Ask Gemma 4… (@ to attach tab, Ctrl+V image)"></textarea>
+
+        <div class="composer-controls">
+          <div class="capture-menu-wrap">
+            <button
+              id="captureMenuBtn"
+              type="button"
+              class="btn btn-compact"
+              title="Capture"
+              aria-haspopup="menu"
+              aria-expanded="false">
+              Capture ▾
+            </button>
+            <div
+              id="captureMenuPopover"
+              class="capture-popover hidden"
+              role="menu"
+              aria-label="Capture options">
+              <button
+                id="captureSeeTabBtn"
+                type="button"
+                class="capture-menu-item"
+                role="menuitem">
+                See Tab
+              </button>
+              <button
+                id="captureFullPaneBtn"
+                type="button"
+                class="capture-menu-item"
+                role="menuitem">
+                Full Pane
+              </button>
+              <button
+                id="captureWindowBtn"
+                type="button"
+                class="capture-menu-item"
+                role="menuitem">
+                Window
+              </button>
+            </div>
+          </div>
+
+          <button
+            id="captureAbortBtn"
+            type="button"
+            class="btn btn-compact btn-stop hidden">
+            Cancel
+          </button>
+
+          <button id="runBtn" type="button" class="run-btn is-gemma">
+            Send
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

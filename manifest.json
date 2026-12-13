@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Local Gemma 4 Side Panel",
+  "version": "1.1",
+  "description": "Local on-device AI assistant and browser agent powered by Chrome's built-in Gemma 4.",
+  "permissions": [
+    "sidePanel",
+    "scripting",
+    "tabs",
+    "tabGroups",
+    "bookmarks",
+    "history"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open Local Gemma 4" },
+  "side_panel": { "default_path": "panel.html" }
+}
