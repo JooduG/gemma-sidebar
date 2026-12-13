@@ -2,24 +2,28 @@
 // and Single Unified Collapsible Drawer (Tabs, WebMCP, Proofread, Session & Settings).
 
 import {
+  CLUSTER_SIMILARITY_THRESHOLD,
+  DUPLICATE_SIMILARITY_THRESHOLD,
   formatTokenCount,
   isRestrictedUrl,
   LLM_COMPACTION_THRESHOLD,
   LLM_CONTEXT_QUOTA_DEFAULT,
   truncate,
+  VALID_GROUP_COLORS,
 } from "./core.js";
 import {
-  runAutoGroupWorkflow,
-  runFindDuplicatesWorkflow,
-} from "./pipelines.js";
-import {
+  clusterOpenTabs,
+  findSemanticDuplicateTabs,
   getIndexStats,
   indexAllOpenTabs,
   syncCacheWithOpenTabs,
 } from "./semantic.js";
 import {
+  closeTabs,
+  findExactDuplicateTabs,
   focusTab,
   getActiveTabInfo,
+  groupTabs,
   queryTabs,
 } from "./tabs.js";
 import { buildCapabilitiesReport } from "./tools.js";
@@ -28,6 +32,9 @@ import {
   discoverWebMcpTools,
   toggleDemoWebMcpTools,
 } from "./webmcp.js";
+import { generateShortHeadline } from "./writing.js";
+
+const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
 
 export function createControlsDrawer({ llm, chat }) {
   // Header elements

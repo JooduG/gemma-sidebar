@@ -36,7 +36,7 @@ export function parseInlineMarkdown(text = "") {
       if (closeIdx > cursor + 2) {
         tokens.push({
           kind: "strong",
-          text: input.slice(cursor + 2, closeIdx),
+          children: parseInlineMarkdown(input.slice(cursor + 2, closeIdx)),
         });
         cursor = closeIdx + 2;
         continue;
@@ -48,7 +48,7 @@ export function parseInlineMarkdown(text = "") {
       if (closeIdx > cursor + 1 && !input.startsWith("**", cursor)) {
         tokens.push({
           kind: "em",
-          text: input.slice(cursor + 1, closeIdx),
+          children: parseInlineMarkdown(input.slice(cursor + 1, closeIdx)),
         });
         cursor = closeIdx + 1;
         continue;
@@ -273,11 +273,11 @@ function appendInlineNodes(parent, inlineTokens, doc) {
       parent.appendChild(el);
     } else if (token.kind === "strong") {
       const el = doc.createElement("strong");
-      el.textContent = token.text;
+      appendInlineNodes(el, token.children || [], doc);
       parent.appendChild(el);
     } else if (token.kind === "em") {
       const el = doc.createElement("em");
-      el.textContent = token.text;
+      appendInlineNodes(el, token.children || [], doc);
       parent.appendChild(el);
     }
   }

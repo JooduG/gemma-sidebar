@@ -15,7 +15,7 @@ import {
   MAX_STITCH_PHYSICAL_HEIGHT,
   MAX_STITCH_SLICES,
 } from "./core.js";
-import { getActiveTabInfo, getPageText, getTabTextById } from "./tabs.js";
+import { getActiveTabInfo, getPageText, getTabById, getTabTextById } from "./tabs.js";
 
 let lastCaptureTimestamp = 0;
 let captureQueue = Promise.resolve();

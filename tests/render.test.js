@@ -36,6 +36,16 @@ test("parseMarkdownBlocks parses headings, code, lists, and preserves literal nu
   assert.equal(blocks[2].items.length, 2);
   assert.equal(blocks[3].kind, "code_block");
   assert.equal(blocks[3].text, "const x = 1;");
+
+  const nested = parseMarkdownBlocks("#### Prompt API (`LanguageModel`)");
+  assert.equal(nested[0].kind, "heading");
+  assert.equal(nested[0].inline[1].kind, "code");
+
+  const boldCode = parseMarkdownBlocks("**Prompt API (`LanguageModel`)**");
+  assert.equal(boldCode[0].kind, "paragraph");
+  assert.equal(boldCode[0].inline[0].kind, "strong");
+  assert.equal(boldCode[0].inline[0].children[1].kind, "code");
+  assert.equal(boldCode[0].inline[0].children[1].text, "LanguageModel");
 });
 
 test("buildProofreadDiffSegments produces clean and diff segments", () => {
