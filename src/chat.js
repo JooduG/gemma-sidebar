@@ -23,16 +23,16 @@ import {
   LLM_CONTEXT_QUOTA_DEFAULT,
   truncate,
 } from "./core.js";
+import { createCaptureTrayController } from "./chat-capture.js";
+import { createFeedController } from "./chat-feed.js";
+import { createMentionController } from "./chat-mention.js";
 import { isCrashBreakerError } from "./llm.js";
-import { renderMarkdownToFragment } from "./render.js";
-import { getTabTopChunks, semanticSearchTabs } from "./semantic.js";
+import { getTabTopChunks } from "./semantic.js";
 import {
-  focusTab,
   getActiveSelectionText,
   getActiveTabInfo,
   getPageText,
   isTabInactive,
-  queryTabs,
   readMultipleTabs,
 } from "./tabs.js";
 import { createIcon, createLightbox, guardedTransition } from "./ui.js";
@@ -201,9 +201,48 @@ export function createChatController({
   let activePickerCancel = null;
   let activeStitchController = null;
   let clearSourceAction = null;
-  let stagedCapture = null;
   const chatObjectUrls = [];
   const attachedTabs = new Map();
+
+  // Extracted controllers: feed (messages), mention (@Tab popover), and
+  // staged capture tray. Same behavior, one concern per module.
+  const {
+    appendMessage,
+    postNotice,
+    postZeroTokenCard,
+    askConfirmationInFeed,
+    scrollFeedToBottom,
+  } = createFeedController({
+    feedEl: chatFeed,
+    lightbox,
+    onStatus: (m) => setStatus(m),
+  });
+  const {
+    closeMentionPopover,
+    selectMentionItem,
+    updateMentionPopover,
+    handleMentionKeydown,
+  } = createMentionController({
+    composerInput,
+    popoverEl: mentionPopover,
+    headerEl: mentionHeader,
+    listEl: mentionList,
+    attachedTabs,
+    onAttach: (item) => attachTab(item),
+    onResize: () => autoResizeInput(),
+  });
+  const captureCtl = createCaptureTrayController({
+    trayEl: captureTray,
+    thumbImgEl: captureThumbImg,
+    titleEl: captureTitle,
+    objectUrls: chatObjectUrls,
+    onChange: () =>
+      guardedTransition(() => {
+        captureCtl.renderCaptureTray();
+        updateComposerUI();
+      }),
+  });
+  const { stageCapture, releaseStagedCapture } = captureCtl;
 
   const activeTabState = {
     tabId: null,
@@ -217,17 +256,6 @@ export function createChatController({
   };
   let dismissedSelectionSig = "";
 
-  const mentionState = {
-    open: false,
-    startIndex: -1,
-    endIndex: -1,
-    query: "",
-    items: [],
-    selectedIndex: 0,
-    semanticTimer: null,
-    requestSeq: 0,
-  };
-
   function hasActiveSelectionOverride() {
     return (
       activeTabState.hasSelection &&
@@ -238,350 +266,6 @@ export function createChatController({
 
   function setStatus(message = "") {
     statusStrip.textContent = message;
-  }
-
-  function scrollFeedToBottom() {
-    chatFeed.scrollTop = chatFeed.scrollHeight;
-  }
-
-  // ---------- Feed Message Builder ----------
-
-  function appendMessage({
-    role = "ai",
-    engine = "gemma",
-    badge = "",
-    badgeClass = null,
-    text = "",
-    meta = "",
-    imageUrl = null,
-    showCopy = role === "ai",
-  }) {
-    const msgEl = document.createElement("article");
-    msgEl.className = `msg ui-panel stack ${role}`;
-
-    let badgeEl = null;
-    let bridgeTagEl = null;
-    if (badge) {
-      const headerEl = document.createElement("div");
-      headerEl.className = "bar";
-
-      badgeEl = document.createElement("span");
-      badgeEl.className = `ui-badge ${
-        badgeClass ||
-        (engine === "zero-token"
-          ? "is-zero"
-          : engine === "notice"
-            ? "is-warn"
-            : "is-gemma")
-      }`;
-      badgeEl.textContent = badge;
-      headerEl.appendChild(badgeEl);
-
-      bridgeTagEl = document.createElement("span");
-      bridgeTagEl.className = "ui-badge is-zero";
-      bridgeTagEl.hidden = true;
-      bridgeTagEl.textContent = "sv↔en";
-      bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
-      headerEl.appendChild(bridgeTagEl);
-
-      msgEl.appendChild(headerEl);
-    }
-
-    const traceEl =
-      role === "ai"
-        ? (() => {
-            const el = document.createElement("div");
-            el.className = "stack";
-            msgEl.appendChild(el);
-            return el;
-          })()
-        : null;
-
-    const bodyEl = document.createElement("div");
-    bodyEl.className = "msg-body";
-    bodyEl.textContent = text;
-    if (role === "ai" && text.endsWith("…")) {
-      const cursor = document.createElement("span");
-      cursor.className = "stream-cursor";
-      cursor.setAttribute("role", "status");
-      cursor.setAttribute("aria-label", "Generating");
-      cursor.textContent = "▌";
-      bodyEl.appendChild(cursor);
-    }
-    msgEl.appendChild(bodyEl);
-
-    if (imageUrl) {
-      const img = document.createElement("img");
-      img.src = imageUrl;
-      img.className = "msg-preview";
-      img.alt = "Attached capture";
-      img.title = "Click to inspect full-size capture";
-      img.onclick = () =>
-        lightbox.open({ url: imageUrl, title: "Attached Capture" });
-      msgEl.appendChild(img);
-    }
-
-    const sourcesEl = document.createElement("div");
-    sourcesEl.className = "cluster";
-    msgEl.appendChild(sourcesEl);
-
-    const actionRowEl = document.createElement("div");
-    actionRowEl.className = "cluster";
-    msgEl.appendChild(actionRowEl);
-
-    let rawText = text;
-    const footerEl = document.createElement("div");
-    footerEl.className = "bar";
-
-    const metaEl = document.createElement("small");
-    metaEl.textContent = meta;
-    footerEl.appendChild(metaEl);
-
-    let copyBtn = null;
-    if (showCopy) {
-      copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "ui-button copy-btn";
-      copyBtn.textContent = "Copy";
-      copyBtn.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(rawText);
-          copyBtn.textContent = "Copied ✓";
-        } catch {
-          copyBtn.textContent = "Failed";
-        }
-        setTimeout(() => {
-          copyBtn.textContent = "Copy";
-        }, 1400);
-      };
-      footerEl.appendChild(copyBtn);
-    }
-
-    if (meta || showCopy) {
-      msgEl.appendChild(footerEl);
-    }
-
-    chatFeed.appendChild(msgEl);
-    scrollFeedToBottom();
-
-    return {
-      el: msgEl,
-      body: bodyEl,
-      setMarkdown(md) {
-        rawText = String(md ?? "");
-        bodyEl.replaceChildren(renderMarkdownToFragment(rawText));
-        scrollFeedToBottom();
-      },
-      setText(plain) {
-        rawText = String(plain ?? "");
-        bodyEl.textContent = rawText;
-        scrollFeedToBottom();
-      },
-      setError(errText) {
-        rawText = String(errText ?? "");
-        msgEl.classList.add("error");
-        if (badgeEl) {
-          badgeEl.className = "ui-badge is-danger";
-          badgeEl.textContent = "Error";
-        }
-        copyBtn?.remove();
-        metaEl.textContent = "";
-        bodyEl.textContent = rawText;
-        scrollFeedToBottom();
-      },
-      setBridged(bridged) {
-        if (bridgeTagEl) bridgeTagEl.hidden = !bridged;
-      },
-      setMeta(nextMeta) {
-        metaEl.textContent = nextMeta || "";
-      },
-      setSources(tabs = []) {
-        sourcesEl.replaceChildren();
-        for (const tab of tabs) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = tab.isInactive ? "ui-badge" : "ui-badge is-zero";
-          btn.textContent = tab.title;
-          btn.title = tab.isInactive
-            ? `Focus & reload inactive tab: ${tab.title}`
-            : `Focus tab: ${tab.title}`;
-          btn.onclick = async () => {
-            try {
-              await focusTab(tab.tabId);
-            } catch (err) {
-              setStatus(`Could not focus tab: ${err.message}`);
-              setTimeout(() => setStatus(""), 2200);
-            }
-          };
-          sourcesEl.appendChild(btn);
-        }
-        scrollFeedToBottom();
-      },
-      addActionButton(label, onClick, variant = "is-zero") {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = `ui-button ${variant}`;
-        btn.textContent = label;
-        btn.onclick = async () => {
-          btn.disabled = true;
-          try {
-            await onClick(btn);
-          } finally {
-            btn.disabled = false;
-          }
-        };
-        actionRowEl.appendChild(btn);
-        scrollFeedToBottom();
-        return btn;
-      },
-      addToolStep(toolName, args) {
-        if (!traceEl) return null;
-
-        const details = document.createElement("details");
-
-        const summary = document.createElement("summary");
-        let iconEl = createIcon("spinner");
-        const nameSpan = document.createElement("strong");
-        nameSpan.textContent = toolName;
-        const resultSpan = document.createElement("span");
-        resultSpan.textContent = "running…";
-
-        summary.append(iconEl, nameSpan, resultSpan);
-        const pre = document.createElement("pre");
-        pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
-        details.append(summary, pre);
-        traceEl.appendChild(details);
-        scrollFeedToBottom();
-
-        return {
-          finish({ ok, found = true, summary: summaryText, data, error }) {
-            const setIcon = (name) => {
-              const next = createIcon(name);
-              iconEl.replaceWith(next);
-              iconEl = next;
-            };
-            if (!ok || error) {
-              details.classList.add("is-err");
-              setIcon("close");
-              resultSpan.textContent = error || summaryText || "error";
-              pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nerror: ${error || summaryText}`;
-              return;
-            }
-            details.classList.add(found ? "is-ok" : "is-empty");
-            setIcon(found ? "check" : "circle");
-            resultSpan.textContent = summaryText || "ok";
-            pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nresult: ${JSON.stringify({ ok, found, summary: summaryText, data }, null, 2)}`;
-          },
-        };
-      },
-      askConfirmation(
-        title,
-        items = [],
-        { confirmLabel = "Confirm", danger = true, signal = null } = {},
-      ) {
-        return new Promise((resolve) => {
-          const host = traceEl || bodyEl;
-
-          const card = document.createElement("div");
-          card.className = "ui-panel stack";
-          const titleEl = document.createElement("strong");
-          titleEl.textContent = title;
-          card.appendChild(titleEl);
-
-          if (items.length) {
-            const ul = document.createElement("ul");
-            for (const item of items) {
-              const li = document.createElement("li");
-              li.textContent = item;
-              ul.appendChild(li);
-            }
-            card.appendChild(ul);
-          }
-
-          const actions = document.createElement("div");
-          actions.className = "cluster";
-          const cancelBtn = document.createElement("button");
-          cancelBtn.type = "button";
-          cancelBtn.className = "ui-button";
-          cancelBtn.textContent = "Cancel";
-          const okBtn = document.createElement("button");
-          okBtn.type = "button";
-          okBtn.className = `ui-button ${danger ? "is-danger" : "is-zero"}`;
-          okBtn.textContent = confirmLabel;
-
-          const settle = (approved) => {
-            signal?.removeEventListener("abort", onAbort);
-            card.remove();
-            resolve(approved);
-          };
-          const onAbort = () => settle(false);
-          cancelBtn.onclick = () => settle(false);
-          okBtn.onclick = () => settle(true);
-          signal?.addEventListener("abort", onAbort, { once: true });
-
-          actions.append(cancelBtn, okBtn);
-          card.appendChild(actions);
-          host.appendChild(card);
-          scrollFeedToBottom();
-        });
-      },
-    };
-  }
-
-  function postNotice(
-    text,
-    {
-      badge = "Notice",
-      retryAction = null,
-      retryLabel = "Download language pack",
-    } = {},
-  ) {
-    const msg = appendMessage({
-      role: "notice",
-      engine: "notice",
-      badge,
-      text,
-      showCopy: false,
-    });
-    if (typeof retryAction === "function") {
-      msg.addActionButton(retryLabel, () => retryAction());
-    }
-    return msg;
-  }
-
-  function postZeroTokenCard({
-    badge,
-    badgeClass = "is-zero",
-    markdown,
-    meta = "0 chat tokens",
-    sources = [],
-    bridged = false,
-  }) {
-    const msg = appendMessage({
-      role: "ai",
-      engine: "zero-token",
-      badge,
-      badgeClass,
-      text: "",
-      meta,
-    });
-    msg.setBridged(bridged);
-    msg.setMarkdown(markdown);
-    if (sources.length) msg.setSources(sources);
-    return msg;
-  }
-
-  async function askConfirmationInFeed(title, items = [], opts = {}) {
-    const msg = appendMessage({
-      role: "ai",
-      engine: "zero-token",
-      badge: "Confirm",
-      text: "",
-      showCopy: false,
-    });
-    const approved = await msg.askConfirmation(title, items, opts);
-    msg.el.remove();
-    return approved;
   }
 
   // ---------- Attached @Tab Chips & Auto-Resize ----------
@@ -704,9 +388,9 @@ export function createChatController({
   }
 
   function resolveContextState() {
-    if (stagedCapture) {
+    if (captureCtl.staged) {
       return {
-        label: `Capture · ${stagedCapture.label}`,
+        label: `Capture · ${captureCtl.staged.label}`,
         isOverride: true,
         onClear: () => releaseStagedCapture(),
       };
@@ -806,7 +490,7 @@ export function createChatController({
       }
     }
 
-    composerInput.placeholder = stagedCapture
+    composerInput.placeholder = captureCtl.staged
       ? `Ask or ${mode} staged capture…`
       : cfg.placeholder;
 
@@ -825,200 +509,11 @@ export function createChatController({
     updateComposerUI();
   }
 
-  // ---------- Staged Capture Tray ----------
-
-  function releaseStagedCapture(preserveUrl = null) {
-    if (!stagedCapture) return;
-    const url = stagedCapture.objectUrl;
-    if (url && url !== preserveUrl && !chatObjectUrls.includes(url)) {
-      releaseCaptureAsset(stagedCapture);
-    }
-    stagedCapture = null;
-    guardedTransition(() => {
-      renderCaptureTray();
-      updateComposerUI();
-    });
-  }
-
-  function stageCapture(asset) {
-    if (stagedCapture) {
-      const prevUrl = stagedCapture.objectUrl;
-      if (prevUrl && !chatObjectUrls.includes(prevUrl)) {
-        releaseCaptureAsset(stagedCapture);
-      }
-    }
-    stagedCapture = asset;
-    guardedTransition(() => {
-      renderCaptureTray();
-      updateComposerUI();
-    });
-  }
-
-  function renderCaptureTray() {
-    if (!stagedCapture) {
-      captureTray.hidden = true;
-      return;
-    }
-    captureTray.hidden = false;
-    captureThumbImg.src = stagedCapture.objectUrl;
-    captureTitle.textContent = `${stagedCapture.width}×${stagedCapture.height}px`;
-  }
-
   function closeContextMenu() {
     if (contextMenuPopover.matches(":popover-open")) {
       contextMenuPopover.hidePopover();
     }
     contextTrigger.setAttribute("aria-expanded", "false");
-  }
-
-  // ---------- @Tab Autocomplete Popover ----------
-
-  function closeMentionPopover() {
-    clearTimeout(mentionState.semanticTimer);
-    mentionState.open = false;
-    mentionState.items = [];
-    mentionState.selectedIndex = 0;
-    mentionPopover.hidden = true;
-  }
-
-  function renderMentionList(headerText = "Open tabs") {
-    mentionHeader.textContent = headerText;
-    mentionList.replaceChildren();
-
-    if (!mentionState.items.length) {
-      const empty = document.createElement("small");
-      empty.className = "truncate";
-      empty.textContent = "No matching open tabs.";
-      mentionList.appendChild(empty);
-      return;
-    }
-
-    let activeEl = null;
-    mentionState.items.forEach((item, idx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.role = "option";
-      const isSelected = idx === mentionState.selectedIndex;
-      btn.className = `ui-panel stack mention-item${isSelected ? " is-selected" : ""}`;
-      btn.setAttribute("aria-selected", String(isSelected));
-      if (isSelected) activeEl = btn;
-
-      const top = document.createElement("div");
-      top.className = "bar";
-
-      const titleSpan = document.createElement("strong");
-      titleSpan.className = "truncate";
-      titleSpan.textContent = item.title;
-      top.appendChild(titleSpan);
-
-      if (item.isInactive || item.semanticScore) {
-        const b = document.createElement("span");
-        b.className = `ui-badge ${item.isInactive ? "is-warn" : "is-zero"}`;
-        b.textContent = item.isInactive
-          ? "inactive"
-          : `semantic ${item.semanticScore}`;
-        top.appendChild(b);
-      }
-
-      const urlSpan = document.createElement("small");
-      urlSpan.className = "truncate";
-      urlSpan.textContent = item.url;
-      btn.append(top, urlSpan);
-      btn.onmousedown = (e) => {
-        e.preventDefault();
-        selectMentionItem(idx);
-      };
-      mentionList.appendChild(btn);
-    });
-
-    activeEl?.scrollIntoView({ block: "nearest" });
-  }
-
-  function selectMentionItem(index) {
-    const item = mentionState.items[index];
-    if (!item) return;
-
-    const val = composerInput.value;
-    const before = val.slice(0, mentionState.startIndex);
-    const after = val.slice(mentionState.endIndex);
-    composerInput.value = `${before}${after}`.replace(/^\s+/, "");
-    composerInput.setSelectionRange(before.length, before.length);
-    autoResizeInput();
-
-    attachTab(item);
-    closeMentionPopover();
-    composerInput.focus();
-  }
-
-  async function updateMentionPopover() {
-    const val = composerInput.value;
-    const caret = composerInput.selectionStart ?? val.length;
-    const match = val.slice(0, caret).match(/(^|\s)@([^\s@]*)$/);
-    if (!match) {
-      closeMentionPopover();
-      return;
-    }
-
-    const query = match[2] || "";
-    mentionState.open = true;
-    mentionState.startIndex = caret - query.length - 1;
-    mentionState.endIndex = caret;
-    mentionState.query = query;
-    mentionState.selectedIndex = 0;
-
-    clearTimeout(mentionState.semanticTimer);
-    const seq = ++mentionState.requestSeq;
-
-    const tabs = await queryTabs({ currentWindowOnly: false, query });
-    if (seq !== mentionState.requestSeq || !mentionState.open) return;
-
-    mentionState.items = tabs
-      .filter((t) => t.id && !isRestrictedUrl(t.url) && !attachedTabs.has(t.id))
-      .slice(0, 12)
-      .map((t) => ({
-        tabId: t.id,
-        title: truncate(t.title || "(untitled)", 56),
-        url: truncate(t.url || "", 70),
-        isInactive: isTabInactive(t),
-      }));
-    mentionPopover.hidden = false;
-
-    if (mentionState.items.length || query.length < 2) {
-      renderMentionList(query ? `Matching "${query}"` : "Open tabs");
-      return;
-    }
-
-    renderMentionList(`Searching open-tab cache for "${query}"…`);
-    mentionState.semanticTimer = setTimeout(async () => {
-      try {
-        const sem = await semanticSearchTabs({
-          query,
-          currentWindowOnly: false,
-          limit: 6,
-          cacheOnly: true,
-        });
-        if (seq !== mentionState.requestSeq || !mentionState.open) return;
-        mentionState.items = (sem.results || [])
-          .filter((r) => !attachedTabs.has(r.tabId))
-          .map((r) => ({
-            tabId: r.tabId,
-            title: truncate(r.title, 56),
-            url: truncate(r.url, 70),
-            isInactive: r.isInactive,
-            semanticScore: r.cosineScore,
-          }));
-        mentionState.selectedIndex = 0;
-        renderMentionList(
-          mentionState.items.length
-            ? `Semantic matches for "${query}"`
-            : `No matches for "${query}"`,
-        );
-      } catch {
-        if (seq === mentionState.requestSeq && mentionState.open) {
-          renderMentionList(`No matches for "${query}"`);
-        }
-      }
-    }, 240);
   }
 
   // ---------- Shared Tab & Source Resolution ----------
@@ -1439,7 +934,7 @@ export function createChatController({
     const cfg = MODE_CONFIG[taskMode];
     const typedText = composerInput.value.trim();
     const attachedSnapshot = [...attachedTabs.values()];
-    const captureSnapshot = stagedCapture;
+    const captureSnapshot = captureCtl.staged;
     const retrySelf = createTranslatorRetry(() => runWritingTask(taskMode));
 
     if (taskMode === "write") {
@@ -1757,8 +1252,8 @@ export function createChatController({
     composerInput.value = "";
     autoResizeInput();
 
-    if (stagedCapture) {
-      const asset = stagedCapture;
+    if (captureCtl.staged) {
+      const asset = captureCtl.staged;
       if (!chatObjectUrls.includes(asset.objectUrl)) {
         chatObjectUrls.push(asset.objectUrl);
       }
@@ -1939,29 +1434,7 @@ export function createChatController({
   });
 
   composerInput.addEventListener("keydown", (e) => {
-    if (mentionState.open) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (mentionState.items.length) {
-          const delta = e.key === "ArrowDown" ? 1 : -1;
-          mentionState.selectedIndex =
-            (mentionState.selectedIndex + delta + mentionState.items.length) %
-            mentionState.items.length;
-          renderMentionList(mentionHeader.textContent);
-        }
-        return;
-      }
-      if ((e.key === "Enter" || e.key === "Tab") && mentionState.items.length) {
-        e.preventDefault();
-        selectMentionItem(mentionState.selectedIndex);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeMentionPopover();
-        return;
-      }
-    }
+    if (handleMentionKeydown(e)) return;
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -1989,22 +1462,12 @@ export function createChatController({
 
   runBtn.onclick = () => submitComposer();
 
-  document.addEventListener("click", (e) => {
-    if (
-      mentionState.open &&
-      !mentionPopover.contains(e.target) &&
-      e.target !== composerInput
-    ) {
-      closeMentionPopover();
-    }
-  });
-
   captureThumbBtn.onclick = () => {
-    if (stagedCapture?.objectUrl) {
-      const resInfo = classifyCaptureResolution(stagedCapture);
+    if (captureCtl.staged?.objectUrl) {
+      const resInfo = classifyCaptureResolution(captureCtl.staged);
       lightbox.open({
-        url: stagedCapture.objectUrl,
-        title: `${stagedCapture.label || "Capture"} · ${stagedCapture.width}×${stagedCapture.height}px`,
+        url: captureCtl.staged.objectUrl,
+        title: `${captureCtl.staged.label || "Capture"} · ${captureCtl.staged.width}×${captureCtl.staged.height}px`,
         badge: resInfo.label,
       });
     }
@@ -2013,16 +1476,16 @@ export function createChatController({
   captureDismissBtn.onclick = () => releaseStagedCapture();
 
   captureSaveBtn.onclick = () => {
-    if (!stagedCapture) return;
+    if (!captureCtl.staged) return;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const link = document.createElement("a");
-    link.href = stagedCapture.objectUrl;
-    link.download = `varde-${stagedCapture.source}-${stamp}.png`;
+    link.href = captureCtl.staged.objectUrl;
+    link.download = `varde-${captureCtl.staged.source}-${stamp}.png`;
     link.click();
   };
 
   async function runCaptureCopy(btn, idleLabel, fn) {
-    if (!stagedCapture?.blob || btn.disabled) return;
+    if (!captureCtl.staged?.blob || btn.disabled) return;
     btn.disabled = true;
     try {
       btn.textContent = await fn();
@@ -2039,7 +1502,7 @@ export function createChatController({
   captureCopyImgBtn.onclick = () =>
     runCaptureCopy(captureCopyImgBtn, "Copy Img", async () => {
       await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": stagedCapture.blob }),
+        new ClipboardItem({ "image/png": captureCtl.staged.blob }),
       ]);
       return "Copied ✓";
     });
@@ -2047,7 +1510,7 @@ export function createChatController({
   captureCopyOcrBtn.onclick = () =>
     runCaptureCopy(captureCopyOcrBtn, "Copy OCR", async () => {
       captureCopyOcrBtn.textContent = "Reading…";
-      const { text } = await extractTextFromBlob(stagedCapture.blob, {
+      const { text } = await extractTextFromBlob(captureCtl.staged.blob, {
         maxChars: 20000,
       });
       if (!text) return "No text";

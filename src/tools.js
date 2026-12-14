@@ -10,17 +10,14 @@ import {
 } from "./capture.js";
 import {
   CAPTURE_SPARSE_DOM_CHARS,
-  CLUSTER_SIMILARITY_THRESHOLD,
-  DUPLICATE_SIMILARITY_THRESHOLD,
-  GROUP_COLOR_PALETTE,
   makeToolResult,
   normalizeIds,
   truncate,
 } from "./core.js";
 import {
-  clusterOpenTabs,
-  findSemanticDuplicateTabs,
   getTabTopChunks,
+  planDuplicateClosure,
+  planTabClusters,
   semanticSearchTabs,
 } from "./semantic.js";
 import {
@@ -43,7 +40,7 @@ import {
   discoverWebMcpTools,
   executeWebMcpTool,
 } from "./webmcp.js";
-import { generateShortHeadline, runDedicatedTask } from "./writing.js";
+import { runDedicatedTask } from "./writing.js";
 
 function toolError(summary, error, extraData = {}) {
   return makeToolResult({
@@ -51,6 +48,46 @@ function toolError(summary, error, extraData = {}) {
     found: false,
     summary,
     data: { error, ...extraData },
+  });
+}
+
+// Shared confirm → close flow for manage_tabs. Both close paths (exact
+// duplicates, explicit tab list) previously repeated the same
+// missing-handler / confirm / cancel / closeTabs sequence.
+async function confirmAndCloseTabs({
+  title,
+  tabs,
+  confirmAction,
+  closedNoun = "tab(s)",
+}) {
+  if (typeof confirmAction !== "function") {
+    return makeToolResult({
+      ok: false,
+      found: true,
+      summary: "confirmation handler missing",
+      data: { cancelled: true, closedCount: 0 },
+    });
+  }
+
+  const approved = await confirmAction(
+    title,
+    tabs.map((t) => truncate(t.title || t.url, 70)),
+  );
+  if (!approved) {
+    return makeToolResult({
+      ok: true,
+      found: false,
+      summary: "cancelled by user",
+      data: { cancelled: true, closedCount: 0 },
+    });
+  }
+
+  const closed = await closeTabs(tabs.map((t) => t.id));
+  return makeToolResult({
+    ok: true,
+    found: closed.closedCount > 0,
+    summary: `closed ${closed.closedCount} ${closedNoun}`,
+    data: closed,
   });
 }
 
@@ -648,34 +685,15 @@ export async function executeTool(
             });
           }
 
-          if (typeof confirmAction !== "function") {
-            return makeToolResult({
-              ok: false,
-              found: true,
-              summary: "confirmation handler missing",
-              data: { cancelled: true, closedCount: 0 },
-            });
-          }
-
-          const approved = await confirmAction(
-            `Close ${toClose.length} duplicate tab(s)?`,
-            toClose.map((t) => truncate(t.title || t.url, 70)),
-          );
-          if (!approved) {
-            return makeToolResult({
-              ok: true,
-              found: false,
-              summary: "cancelled by user",
-              data: { cancelled: true, closedCount: 0 },
-            });
-          }
-
-          const closed = await closeTabs(toClose.map((t) => t.id));
-          return makeToolResult({
-            ok: true,
-            found: closed.closedCount > 0,
-            summary: `closed ${closed.closedCount} duplicate(s)`,
-            data: closed,
+          return confirmAndCloseTabs({
+            title: `Close ${toClose.length} duplicate tab(s)?`,
+            tabs: toClose.map((t) => ({
+              id: t.id,
+              title: t.title,
+              url: t.url,
+            })),
+            confirmAction,
+            closedNoun: "duplicate(s)",
           });
         }
 
@@ -742,34 +760,14 @@ export async function executeTool(
             });
           }
 
-          if (typeof confirmAction !== "function") {
-            return makeToolResult({
-              ok: false,
-              found: true,
-              summary: "confirmation handler missing",
-              data: { cancelled: true, closedCount: 0 },
-            });
-          }
-
-          const approved = await confirmAction(
-            `Close ${validTabs.length} tab(s)?`,
-            validTabs.map((t) => truncate(t.title || t.url, 70)),
-          );
-          if (!approved) {
-            return makeToolResult({
-              ok: true,
-              found: false,
-              summary: "cancelled by user",
-              data: { cancelled: true, closedCount: 0 },
-            });
-          }
-
-          const closed = await closeTabs(validTabs.map((t) => t.id));
-          return makeToolResult({
-            ok: true,
-            found: closed.closedCount > 0,
-            summary: `closed ${closed.closedCount} tab(s)`,
-            data: closed,
+          return confirmAndCloseTabs({
+            title: `Close ${validTabs.length} tab(s)?`,
+            tabs: validTabs.map((t) => ({
+              id: t.id,
+              title: t.title,
+              url: t.url,
+            })),
+            confirmAction,
           });
         }
 
@@ -786,51 +784,31 @@ export async function executeTool(
 
         if (mode === "cluster_preview") {
           const currentWindowOnly = args.currentWindowOnly !== false;
-          const clustered = await clusterOpenTabs({
+          const plan = await planTabClusters({
             currentWindowOnly,
-            threshold: CLUSTER_SIMILARITY_THRESHOLD,
+            signal,
+            onStatus,
           });
-
-          const plannedClusters = [];
-          for (let i = 0; i < clustered.clusters.length; i++) {
-            const cluster = clustered.clusters[i];
-            const titlesText = cluster.tabs
-              .map((t) => `- ${t.title} (${t.url})`)
-              .join("\n");
-            const suggestedTitle = await generateShortHeadline(titlesText, {
-              fallback: `Group ${i + 1}`,
-              signal,
-            });
-            const suggestedColor =
-              GROUP_COLOR_PALETTE[i % GROUP_COLOR_PALETTE.length];
-
-            plannedClusters.push({
-              suggestedTitle,
-              suggestedColor,
-              avgSimilarity: cluster.avgSimilarity,
-              tabIds: cluster.tabs.map((t) => t.tabId),
-              tabs: cluster.tabs.map((t) => ({
-                tabId: t.tabId,
-                title: t.title,
-                url: truncate(t.url, 130),
-                isInactive: t.isInactive,
-              })),
-            });
-          }
 
           return makeToolResult({
             ok: true,
-            found: plannedClusters.length > 0,
-            summary: plannedClusters.length
-              ? `${plannedClusters.length} cluster(s) from ${clustered.analyzedTabs} tab(s) (0 Gemma tokens)`
-              : `no clusters >= ${CLUSTER_SIMILARITY_THRESHOLD} across ${clustered.analyzedTabs} tab(s)`,
+            found: plan.groups.length > 0,
+            summary: plan.groups.length
+              ? `${plan.groups.length} cluster(s) from ${plan.analyzedTabs} tab(s) (0 Gemma tokens)`
+              : `no clusters >= ${plan.threshold} across ${plan.analyzedTabs} tab(s)`,
             data: {
               mode: "cluster_preview",
-              threshold: clustered.threshold,
-              analyzedTabs: clustered.analyzedTabs,
-              clusters: plannedClusters,
-              unclusteredCount: clustered.unclustered.length,
-              nextStep: plannedClusters.length
+              threshold: plan.threshold,
+              analyzedTabs: plan.analyzedTabs,
+              clusters: plan.groups.map((g) => ({
+                suggestedTitle: g.suggestedTitle,
+                suggestedColor: g.suggestedColor,
+                avgSimilarity: g.avgSimilarity,
+                tabIds: g.tabIds,
+                tabs: g.tabs,
+              })),
+              unclusteredCount: plan.unclusteredCount,
+              nextStep: plan.groups.length
                 ? "Show this preview plan to the user; call manage_tabs(action='group', tabIds, title, color) for each group they approve."
                 : "Tabs appear distinct enough that no semantic groups were suggested.",
             },
@@ -839,21 +817,22 @@ export async function executeTool(
 
         if (mode === "find_semantic_duplicates") {
           const currentWindowOnly = Boolean(args.currentWindowOnly);
-          const dupes = await findSemanticDuplicateTabs({
-            currentWindowOnly,
-            threshold: DUPLICATE_SIMILARITY_THRESHOLD,
-          });
+          const plan = await planDuplicateClosure({ currentWindowOnly });
 
           return makeToolResult({
             ok: true,
-            found: dupes.pairs.length > 0,
-            summary: dupes.pairs.length
-              ? `${dupes.pairs.length} near-duplicate pair(s) (cosine similarity)`
-              : `0 near-duplicates across ${dupes.analyzedTabs} tab(s)`,
+            found: plan.pairs.length > 0,
+            summary: plan.pairs.length
+              ? `${plan.pairs.length} near-duplicate pair(s) (cosine similarity)`
+              : `0 near-duplicates across ${plan.analyzedTabs} tab(s)`,
             data: {
               mode: "find_semantic_duplicates",
-              ...dupes,
-              nextStep: dupes.pairs.length
+              embeddingSpace: plan.embeddingSpace,
+              threshold: plan.threshold,
+              analyzedTabs: plan.analyzedTabs,
+              skippedRestricted: plan.skippedRestricted,
+              pairs: plan.pairs,
+              nextStep: plan.pairs.length
                 ? "Present these near-duplicate pairs to the user; call manage_tabs(action='close', tabIds) only for tabs they confirm."
                 : "No semantic near-duplicates found.",
             },

@@ -15,41 +15,43 @@ import {
 import { truncate } from "./core.js";
 import { buildProofreadDiffSegments } from "./render.js";
 
-const WRITER_TONE_MAP = {
-  formal: "formal",
-  "more-formal": "formal",
-  neutral: "neutral",
-  "as-is": "neutral",
-  casual: "casual",
-  "more-casual": "casual",
+// Single normalization table for the two shared <select> vocabularies
+// (writer/rewriter tone, standard/rewriter length). One lookup each,
+// instead of four parallel maps saying the same thing.
+const STYLE_TABLE = {
+  tones: {
+    formal: { writer: "formal", rewriter: "more-formal" },
+    "more-formal": { writer: "formal", rewriter: "more-formal" },
+    neutral: { writer: "neutral", rewriter: "as-is" },
+    "as-is": { writer: "neutral", rewriter: "as-is" },
+    casual: { writer: "casual", rewriter: "more-casual" },
+    "more-casual": { writer: "casual", rewriter: "more-casual" },
+  },
+  lengths: {
+    short: { standard: "short", rewriter: "shorter" },
+    shorter: { standard: "short", rewriter: "shorter" },
+    medium: { standard: "medium", rewriter: "as-is" },
+    "as-is": { standard: "medium", rewriter: "as-is" },
+    long: { standard: "long", rewriter: "longer" },
+    longer: { standard: "long", rewriter: "longer" },
+  },
 };
 
-const REWRITER_TONE_MAP = {
-  formal: "more-formal",
-  "more-formal": "more-formal",
-  neutral: "as-is",
-  "as-is": "as-is",
-  casual: "more-casual",
-  "more-casual": "more-casual",
-};
+function writerToneFor(tone) {
+  return STYLE_TABLE.tones[tone]?.writer || "neutral";
+}
 
-const STANDARD_LENGTH_MAP = {
-  short: "short",
-  shorter: "short",
-  medium: "medium",
-  "as-is": "medium",
-  long: "long",
-  longer: "long",
-};
+function rewriterToneFor(tone) {
+  return STYLE_TABLE.tones[tone]?.rewriter || "as-is";
+}
 
-const REWRITER_LENGTH_MAP = {
-  short: "shorter",
-  shorter: "shorter",
-  medium: "as-is",
-  "as-is": "as-is",
-  long: "longer",
-  longer: "longer",
-};
+function standardLengthFor(length) {
+  return STYLE_TABLE.lengths[length]?.standard || "medium";
+}
+
+function rewriterLengthFor(length) {
+  return STYLE_TABLE.lengths[length]?.rewriter || "as-is";
+}
 
 async function fitTextToQuota(instance, text, runOpts = {}) {
   const quota = Number(instance?.inputQuota);
@@ -132,6 +134,56 @@ async function runStreamingTaskSession({
 
 // ---------- Dedicated Task Runner (with Silent SV ↔ EN Bridge) ----------
 
+// One row per streaming task API: they differ only in availability check,
+// option shape, and streaming method — everything else is shared.
+const DEDICATED_TASK_DEFS = {
+  summarize: {
+    apiName: "Summarizer",
+    flag: "#summarizer-api",
+    streamMethod: "summarizeStreaming",
+    // Let Summarizer use its default model (no preference flag)
+    buildOptions: ({ summaryType, standardLen, taskLang, workingContext }) => ({
+      type: summaryType,
+      format: "markdown",
+      length: standardLen,
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
+    }),
+  },
+  rewrite: {
+    apiName: "Rewriter",
+    flag: "#rewriter-api",
+    streamMethod: "rewriteStreaming",
+    buildOptions: ({
+      rewriterTone,
+      rewriterLen,
+      taskLang,
+      workingContext,
+    }) => ({
+      tone: rewriterTone,
+      format: "markdown",
+      length: rewriterLen,
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
+    }),
+  },
+  write: {
+    apiName: "Writer",
+    flag: "#writer-api",
+    streamMethod: "writeStreaming",
+    buildOptions: ({ writerTone, standardLen, taskLang, workingContext }) => ({
+      tone: writerTone,
+      format: "markdown",
+      length: standardLen,
+      expectedInputLanguages: [taskLang],
+      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
+      outputLanguage: taskLang,
+    }),
+  },
+};
+
 export async function runDedicatedTask({
   task,
   text = "",
@@ -147,10 +199,10 @@ export async function runDedicatedTask({
   onStatus = null,
 }) {
   const steeringContext = String(context || contextNote || "").trim();
-  const writerTone = WRITER_TONE_MAP[tone] || "neutral";
-  const rewriterTone = REWRITER_TONE_MAP[tone] || "as-is";
-  const standardLen = STANDARD_LENGTH_MAP[length] || "medium";
-  const rewriterLen = REWRITER_LENGTH_MAP[length] || "as-is";
+  const writerTone = writerToneFor(tone);
+  const rewriterTone = rewriterToneFor(tone);
+  const standardLen = standardLengthFor(length);
+  const rewriterLen = rewriterLengthFor(length);
   const monitor = attachProgress("on-device model", onStatus);
 
   // Detect Swedish before running English-only task APIs
@@ -295,101 +347,41 @@ export async function runDedicatedTask({
     ...(signal ? { signal } : {}),
   };
 
-  let sessionResult;
-  if (task === "summarize") {
-    if (typeof Summarizer === "undefined") {
-      throw new Error(
-        "Summarizer API unavailable. Check chrome://flags/#summarizer-api.",
-      );
-    }
-    // Let Summarizer use its default model (no preference flag)
-    const availabilityOptions = {
-      type: summaryType,
-      format: "markdown",
-      length: standardLen,
-      expectedInputLanguages: [taskLang],
-      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
-      outputLanguage: taskLang,
-    };
-    sessionResult = await runStreamingTaskSession({
-      api: Summarizer,
-      apiName: "Summarizer",
-      availabilityOptions,
-      createOptions: {
-        ...availabilityOptions,
-        monitor,
-        ...(signal ? { signal } : {}),
-      },
-      allowDownload,
-      text: workingText,
-      runOpts,
-      getStream: (inst, input, opts) => inst.summarizeStreaming(input, opts),
-      signal,
-      onChunk: streamChunk,
-    });
-  } else if (task === "rewrite") {
-    if (typeof Rewriter === "undefined") {
-      throw new Error(
-        "Rewriter API unavailable. Check chrome://flags/#rewriter-api.",
-      );
-    }
-    const availabilityOptions = {
-      tone: rewriterTone,
-      format: "markdown",
-      length: rewriterLen,
-      expectedInputLanguages: [taskLang],
-      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
-      outputLanguage: taskLang,
-    };
-    sessionResult = await runStreamingTaskSession({
-      api: Rewriter,
-      apiName: "Rewriter",
-      availabilityOptions,
-      createOptions: {
-        ...availabilityOptions,
-        monitor,
-        ...(signal ? { signal } : {}),
-      },
-      allowDownload,
-      text: workingText,
-      runOpts,
-      getStream: (inst, input, opts) => inst.rewriteStreaming(input, opts),
-      signal,
-      onChunk: streamChunk,
-    });
-  } else if (task === "write") {
-    if (typeof Writer === "undefined") {
-      throw new Error(
-        "Writer API unavailable. Check chrome://flags/#writer-api.",
-      );
-    }
-    const availabilityOptions = {
-      tone: writerTone,
-      format: "markdown",
-      length: standardLen,
-      expectedInputLanguages: [taskLang],
-      ...(workingContext ? { expectedContextLanguages: [taskLang] } : {}),
-      outputLanguage: taskLang,
-    };
-    sessionResult = await runStreamingTaskSession({
-      api: Writer,
-      apiName: "Writer",
-      availabilityOptions,
-      createOptions: {
-        ...availabilityOptions,
-        monitor,
-        ...(signal ? { signal } : {}),
-      },
-      allowDownload,
-      text: workingText,
-      runOpts,
-      getStream: (inst, input, opts) => inst.writeStreaming(input, opts),
-      signal,
-      onChunk: streamChunk,
-    });
-  } else {
+  const def = DEDICATED_TASK_DEFS[task];
+  if (!def) {
     throw new Error(`Unknown task: ${task}`);
   }
+  const api = globalThis[def.apiName];
+  if (typeof api === "undefined") {
+    throw new Error(
+      `${def.apiName} API unavailable. Check chrome://flags/${def.flag}.`,
+    );
+  }
+  const availabilityOptions = def.buildOptions({
+    summaryType,
+    writerTone,
+    rewriterTone,
+    standardLen,
+    rewriterLen,
+    taskLang,
+    workingContext,
+  });
+  const sessionResult = await runStreamingTaskSession({
+    api,
+    apiName: def.apiName,
+    availabilityOptions,
+    createOptions: {
+      ...availabilityOptions,
+      monitor,
+      ...(signal ? { signal } : {}),
+    },
+    allowDownload,
+    text: workingText,
+    runOpts,
+    getStream: (inst, input, opts) => inst[def.streamMethod](input, opts),
+    signal,
+    onChunk: streamChunk,
+  });
 
   if (sessionResult.notice) {
     return {

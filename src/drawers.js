@@ -2,24 +2,20 @@
 // and Clean-Slate Native <dialog> Workspace Sheet (Tabs + Page Tools).
 
 import {
-  CLUSTER_SIMILARITY_THRESHOLD,
-  DUPLICATE_SIMILARITY_THRESHOLD,
   formatTokenCount,
   isRestrictedUrl,
   LLM_CONTEXT_QUOTA_DEFAULT,
-  GROUP_COLOR_PALETTE,
   truncate,
 } from "./core.js";
 import {
-  clusterOpenTabs,
-  findSemanticDuplicateTabs,
   getIndexStats,
   indexAllOpenTabs,
+  planDuplicateClosure,
+  planTabClusters,
   syncCacheWithOpenTabs,
 } from "./semantic.js";
 import {
   closeTabs,
-  findExactDuplicateTabs,
   focusTab,
   getActiveTabInfo,
   groupTabs,
@@ -30,7 +26,6 @@ import {
   discoverWebMcpTools,
   toggleDemoWebMcpTools,
 } from "./webmcp.js";
-import { generateShortHeadline } from "./writing.js";
 
 export function createControlsDrawer({ llm, chat }) {
   const ctxLabel = document.getElementById("ctxLabel");
@@ -164,45 +159,24 @@ export function createControlsDrawer({ llm, chat }) {
   autoGroupBtn.onclick = () =>
     runDrawerTask(autoGroupBtn, "Syncing & clustering open tabs…", async () => {
       await syncTabsAndWebMcp({ currentWindowOnly: true });
-      const clustered = await clusterOpenTabs({
+      const plan = await planTabClusters({
         currentWindowOnly: true,
-        threshold: CLUSTER_SIMILARITY_THRESHOLD,
+        onStatus: (m) => chat.setStatus(m),
       });
 
-      if (!clustered.clusters.length) {
+      if (!plan.groups.length) {
         closeSheet();
         chat.postNotice(
-          `No semantic tab clusters found (>= ${CLUSTER_SIMILARITY_THRESHOLD} similarity) across ${clustered.analyzedTabs} tab(s) in this window.`,
+          `No semantic tab clusters found (>= ${plan.threshold} similarity) across ${plan.analyzedTabs} tab(s) in this window.`,
           { badge: "Auto-Group" },
         );
         return;
       }
 
-      const plan = [];
-      for (let i = 0; i < clustered.clusters.length; i++) {
-        const cluster = clustered.clusters[i];
-        chat.setStatus(
-          `Naming group ${i + 1}/${clustered.clusters.length} via 0-token Summarizer…`,
-        );
-        const titlesText = cluster.tabs
-          .map((t) => `- ${t.title} (${t.url})`)
-          .join("\n");
-        const title = await generateShortHeadline(titlesText, {
-          fallback: `Group ${i + 1}`,
-        });
-        plan.push({
-          title,
-          color: GROUP_COLOR_PALETTE[i % GROUP_COLOR_PALETTE.length],
-          avgSimilarity: cluster.avgSimilarity,
-          tabIds: cluster.tabs.map((t) => t.tabId),
-          tabs: cluster.tabs,
-        });
-      }
-
       closeSheet();
       const approved = await chat.askConfirmationInFeed(
-        `Create ${plan.length} tab group(s)?`,
-        plan.map(
+        `Create ${plan.groups.length} tab group(s)?`,
+        plan.groups.map(
           (g) =>
             `${g.title} [${g.color}, ${g.tabIds.length} tabs, sim ${g.avgSimilarity}]: ${g.tabs.map((t) => truncate(t.title, 30)).join(" · ")}`,
         ),
@@ -210,11 +184,11 @@ export function createControlsDrawer({ llm, chat }) {
       );
       if (!approved) return;
 
-      for (const g of plan) {
+      for (const g of plan.groups) {
         await groupTabs(g.tabIds, { title: g.title, color: g.color });
       }
       await chat.refreshActiveTabContext();
-      chat.postNotice(`Applied ${plan.length} tab group(s).`, {
+      chat.postNotice(`Applied ${plan.groups.length} tab group(s).`, {
         badge: "Auto-Group",
       });
     });
@@ -225,58 +199,25 @@ export function createControlsDrawer({ llm, chat }) {
       "Checking exact & semantic duplicate tabs…",
       async () => {
         await syncTabsAndWebMcp({ currentWindowOnly: false });
-        const [exactDupes, semanticRes] = await Promise.all([
-          findExactDuplicateTabs({ currentWindowOnly: false }),
-          findSemanticDuplicateTabs({
-            currentWindowOnly: false,
-            threshold: DUPLICATE_SIMILARITY_THRESHOLD,
-          }),
-        ]);
-
-        const closeCandidates = new Map();
-        const previewLines = [];
-
-        for (const tab of exactDupes) {
-          closeCandidates.set(tab.id, tab);
-          previewLines.push(
-            `[Exact URL] Close "${truncate(tab.title || tab.url, 52)}"`,
-          );
-        }
-
-        for (const pair of semanticRes.pairs || []) {
-          if (pair.exactCanonicalUrl) continue;
-          const toClose =
-            pair.tabB.active && !pair.tabA.active ? pair.tabA : pair.tabB;
-          const toKeep = toClose === pair.tabA ? pair.tabB : pair.tabA;
-          if (!closeCandidates.has(toClose.tabId)) {
-            closeCandidates.set(toClose.tabId, {
-              id: toClose.tabId,
-              title: toClose.title,
-              url: toClose.url,
-            });
-          }
-          previewLines.push(
-            `[Near-duplicate · sim ${pair.similarity}] Close "${truncate(toClose.title, 40)}" (keep "${truncate(toKeep.title, 32)}")`,
-          );
-        }
+        const plan = await planDuplicateClosure({ currentWindowOnly: false });
 
         closeSheet();
-        if (!closeCandidates.size) {
+        if (!plan.closeTabIds.length) {
           chat.postNotice(
-            `No exact or semantic near-duplicate tabs found across ${semanticRes.analyzedTabs} analyzed open tab(s).`,
+            `No exact or semantic near-duplicate tabs found across ${plan.analyzedTabs} analyzed open tab(s).`,
             { badge: "Duplicates" },
           );
           return;
         }
 
         const approved = await chat.askConfirmationInFeed(
-          `Close ${closeCandidates.size} duplicate tab(s)?`,
-          previewLines.slice(0, 10),
+          `Close ${plan.closeTabIds.length} duplicate tab(s)?`,
+          plan.previewLines.slice(0, 10),
           { confirmLabel: "Close Tabs", danger: true },
         );
         if (!approved) return;
 
-        const closed = await closeTabs([...closeCandidates.keys()]);
+        const closed = await closeTabs(plan.closeTabIds);
         await syncCacheWithOpenTabs();
         await refreshIndexStats();
         chat.postNotice(`Closed ${closed.closedCount} duplicate tab(s).`, {

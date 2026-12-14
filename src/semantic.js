@@ -20,6 +20,7 @@ import {
   findSimilarPairs,
   formatDateTime,
   FRESH_CACHE_MS,
+  GROUP_COLOR_PALETTE,
   isRestrictedUrl,
   MAX_CACHED_PAGES,
   MAX_CHUNK_CHARS,
@@ -29,8 +30,14 @@ import {
   toFloat32Array,
   truncate,
 } from "./core.js";
-import { getTabById, getTabTextById, isTabInactive } from "./tabs.js";
+import {
+  findExactDuplicateTabs,
+  getTabById,
+  getTabTextById,
+  isTabInactive,
+} from "./tabs.js";
 import { discoverWebMcpTools, summarizeWebMcpTools } from "./webmcp.js";
+import { generateShortHeadline } from "./writing.js";
 
 const DB_NAME = "gemma-tab-index";
 const DB_VERSION = 1;
@@ -912,5 +919,116 @@ export async function findSemanticDuplicateTabs({
     analyzedTabs: items.length,
     skippedRestricted,
     pairs: verifiedPairs,
+  };
+}
+
+// ---------- Shared 0-Token Plans (single source for drawers.js + tools.js) ----------
+
+// Cluster preview plan with 0-token Summarizer group names. Both the Workspace
+// sheet auto-group and organize_tabs/cluster_preview consume this — previously
+// the same name-and-color loop lived in both places.
+export async function planTabClusters({
+  currentWindowOnly = true,
+  signal = null,
+  onStatus = null,
+} = {}) {
+  const clustered = await clusterOpenTabs({
+    currentWindowOnly,
+    threshold: CLUSTER_SIMILARITY_THRESHOLD,
+  });
+
+  const groups = [];
+  for (let i = 0; i < clustered.clusters.length; i++) {
+    const cluster = clustered.clusters[i];
+    onStatus?.(
+      `Naming group ${i + 1}/${clustered.clusters.length} via 0-token Summarizer…`,
+    );
+    const titlesText = cluster.tabs
+      .map((t) => `- ${t.title} (${t.url})`)
+      .join("\n");
+    const title = await generateShortHeadline(titlesText, {
+      fallback: `Group ${i + 1}`,
+      signal,
+    });
+    const color = GROUP_COLOR_PALETTE[i % GROUP_COLOR_PALETTE.length];
+    groups.push({
+      title,
+      suggestedTitle: title,
+      color,
+      suggestedColor: color,
+      avgSimilarity: cluster.avgSimilarity,
+      tabIds: cluster.tabs.map((t) => t.tabId),
+      tabs: cluster.tabs.map((t) => ({
+        tabId: t.tabId,
+        title: t.title,
+        url: truncate(t.url, 130),
+        isInactive: t.isInactive,
+      })),
+    });
+  }
+
+  return {
+    embeddingSpace: clustered.embeddingSpace,
+    threshold: clustered.threshold,
+    analyzedTabs: clustered.analyzedTabs,
+    skippedRestricted: clustered.skippedRestricted,
+    unclusteredCount: clustered.unclustered.length,
+    groups,
+  };
+}
+
+// Duplicate closure plan: exact-URL duplicates plus semantic near-duplicate
+// losers merged into one close list. The Workspace sheet renders this
+// directly; organize_tabs/find_semantic_duplicates reuses the pair data —
+// previously the merge loop lived only in drawers.js.
+export async function planDuplicateClosure({ currentWindowOnly = false } = {}) {
+  const [exactDupes, semanticRes] = await Promise.all([
+    findExactDuplicateTabs({ currentWindowOnly }),
+    findSemanticDuplicateTabs({
+      currentWindowOnly,
+      threshold: DUPLICATE_SIMILARITY_THRESHOLD,
+    }),
+  ]);
+
+  const closeCandidates = new Map();
+  const previewLines = [];
+
+  for (const tab of exactDupes) {
+    closeCandidates.set(tab.id, {
+      id: tab.id,
+      title: tab.title,
+      url: tab.url,
+    });
+    previewLines.push(
+      `[Exact URL] Close "${truncate(tab.title || tab.url, 52)}"`,
+    );
+  }
+
+  for (const pair of semanticRes.pairs || []) {
+    if (pair.exactCanonicalUrl) continue;
+    const toClose =
+      pair.tabB.active && !pair.tabA.active ? pair.tabA : pair.tabB;
+    const toKeep = toClose === pair.tabA ? pair.tabB : pair.tabA;
+    if (!closeCandidates.has(toClose.tabId)) {
+      closeCandidates.set(toClose.tabId, {
+        id: toClose.tabId,
+        title: toClose.title,
+        url: toClose.url,
+      });
+    }
+    previewLines.push(
+      `[Near-duplicate · sim ${pair.similarity}] Close "${truncate(toClose.title, 40)}" (keep "${truncate(toKeep.title, 32)}")`,
+    );
+  }
+
+  return {
+    embeddingSpace: semanticRes.embeddingSpace,
+    threshold: semanticRes.threshold,
+    analyzedTabs: semanticRes.analyzedTabs,
+    skippedRestricted: semanticRes.skippedRestricted,
+    pairs: semanticRes.pairs,
+    closeTabIds: [...closeCandidates.keys()],
+    closeEntries: [...closeCandidates.values()],
+    previewLines,
   };
 }
