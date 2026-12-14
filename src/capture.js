@@ -126,10 +126,10 @@ async function throttleCaptureVisibleTab(windowId, controller = null) {
 export async function captureActiveTabAsset() {
   const tab = await getActiveTabInfo();
   const dataUrl = await throttleCaptureVisibleTab(tab?.windowId ?? null);
-  const bitmap = await decodeDataUrlToBitmap(dataUrl);
+  const blob = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
   const { width, height } = bitmap;
   bitmap.close();
-  const blob = await (await fetch(dataUrl)).blob();
   return makeCaptureAsset(blob, width, height, "tab", "Tab", {
     tabId: tab?.id ?? null,
     url: tab?.url || "",

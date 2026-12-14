@@ -40,7 +40,7 @@ export function isUserGestureError(err) {
   return /user (activation|gesture)/i.test(String(err.message || ""));
 }
 
-function attachProgress(label, onStatus) {
+export function attachProgress(label, onStatus) {
   return (monitor) => {
     monitor.addEventListener("downloadprogress", (e) => {
       const pct = Math.round((e.loaded || 0) * 100);
@@ -136,18 +136,6 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
 }
 
 // ---------- Local EN ↔ SV Translator ----------
-
-export async function getTranslatorAvailability(
-  sourceLanguage,
-  targetLanguage,
-) {
-  if (typeof Translator === "undefined") return "missing";
-  try {
-    return await Translator.availability({ sourceLanguage, targetLanguage });
-  } catch (err) {
-    return `error (${err?.name || "Error"})`;
-  }
-}
 
 async function getTranslator(
   sourceLanguage,

@@ -75,6 +75,15 @@ export function guardedTransition(mutateFn) {
 
 // ---------- Native <dialog closedby="any"> Capture Lightbox ----------
 
+function openUrlInTab(url) {
+  if (!url) return;
+  if (globalThis.chrome?.tabs?.create) {
+    chrome.tabs.create({ url });
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 export function createLightbox(doc = document) {
   const dialog = doc.getElementById("captureLightbox");
   const titleEl = doc.getElementById("lightboxTitle");
@@ -85,9 +94,7 @@ export function createLightbox(doc = document) {
   if (!dialog || !imgEl) {
     return {
       open({ url }) {
-        if (url && globalThis.chrome?.tabs?.create) {
-          chrome.tabs.create({ url });
-        }
+        openUrlInTab(url);
       },
       close() {},
     };
@@ -96,12 +103,7 @@ export function createLightbox(doc = document) {
   let currentUrl = "";
 
   openTabBtn?.addEventListener("click", () => {
-    if (!currentUrl) return;
-    if (globalThis.chrome?.tabs?.create) {
-      chrome.tabs.create({ url: currentUrl });
-    } else {
-      window.open(currentUrl, "_blank", "noopener,noreferrer");
-    }
+    openUrlInTab(currentUrl);
   });
 
   return {

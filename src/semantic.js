@@ -2,9 +2,9 @@
 // - SemanticEmbedder serialized queue + safe availability({ embeddingSpace })
 // - Strict open-tabs-only IndexedDB cache sync (prunes closed/navigated tabs)
 // - Passive/bulk tab indexing storing chunks, normalized centroids, AND WebMCP tool descriptions
-// - DecisionModel reranker (using translated modelQuery for Swedish inputs)
+// - Heuristic rerank ((max-clipped cosine + title/URL bonus) over top candidates)
 // - Multi-tab semantic chunk retrieval for Map-Reduce read_tabs
-// - 0-token cosine tab clustering (>= 0.72) & near-duplicate detection (>= 0.88 + DecisionModel)
+// - 0-token cosine tab clustering (>= 0.72) & near-duplicate detection (>= 0.88 cosine)
 // Strictly DOM-free; imports core.js, tabs.js, bridge.js, webmcp.js.
 
 import {
@@ -180,26 +180,6 @@ async function getCachedPageCount() {
 }
 
 // ---------- Safe Availability & Session Management ----------
-
-export async function getSemanticEmbedderAvailability({
-  embeddingSpace = DEFAULT_EMBEDDING_SPACE,
-} = {}) {
-  if (typeof SemanticEmbedder === "undefined") return "missing";
-  if (typeof SemanticEmbedder.availability !== "function") {
-    return "present (no availability())";
-  }
-
-  // Always pass an options object; bare availability() throws TypeError on Chrome 159.
-  try {
-    return String(await SemanticEmbedder.availability({ embeddingSpace }));
-  } catch {
-    try {
-      return String(await SemanticEmbedder.availability({}));
-    } catch (err) {
-      return `error (${err?.name || "Error"})`;
-    }
-  }
-}
 
 async function getEmbedder() {
   if (typeof SemanticEmbedder === "undefined") {
@@ -589,7 +569,6 @@ export async function semanticSearchTabs({
   query,
   currentWindowOnly = false,
   limit = 5,
-  useDecisionRerank = true,
   cacheOnly = false,
   tabIds = null,
 } = {}) {
@@ -729,7 +708,6 @@ export async function getTabTopChunks({
   tabIds = [],
   query = "",
   maxChunksPerTab = 2,
-  useDecisionRerank = true,
 } = {}) {
   const ids = normalizeIds(tabIds);
   if (!ids.length) return [];
@@ -899,7 +877,6 @@ export async function clusterOpenTabs({
 export async function findSemanticDuplicateTabs({
   currentWindowOnly = false,
   threshold = DUPLICATE_SIMILARITY_THRESHOLD,
-  verifyWithDecisionModel = true,
 } = {}) {
   const { items, skippedRestricted } = await loadTabCentroids({
     currentWindowOnly,

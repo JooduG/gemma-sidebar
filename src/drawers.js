@@ -6,10 +6,9 @@ import {
   DUPLICATE_SIMILARITY_THRESHOLD,
   formatTokenCount,
   isRestrictedUrl,
-  LLM_COMPACTION_THRESHOLD,
   LLM_CONTEXT_QUOTA_DEFAULT,
+  GROUP_COLOR_PALETTE,
   truncate,
-  VALID_GROUP_COLORS,
 } from "./core.js";
 import {
   clusterOpenTabs,
@@ -32,8 +31,6 @@ import {
   toggleDemoWebMcpTools,
 } from "./webmcp.js";
 import { generateShortHeadline } from "./writing.js";
-
-const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
 
 export function createControlsDrawer({ llm, chat }) {
   const ctxLabel = document.getElementById("ctxLabel");
@@ -84,10 +81,6 @@ export function createControlsDrawer({ llm, chat }) {
     }
   }
 
-  function openSheet() {
-    setSheetOpen(true);
-  }
-
   function closeSheet() {
     setSheetOpen(false);
   }
@@ -136,6 +129,13 @@ export function createControlsDrawer({ llm, chat }) {
     }
   }
 
+  function countAllWebMcpTools() {
+    return (allWebMcp.tabsWithTools || []).reduce(
+      (sum, entry) => sum + entry.toolCount,
+      0,
+    );
+  }
+
   syncTabsBtn.onclick = () =>
     runDrawerTask(
       syncTabsBtn,
@@ -143,10 +143,7 @@ export function createControlsDrawer({ llm, chat }) {
       async () => {
         const res = await syncTabsAndWebMcp({ currentWindowOnly: false });
         const webMcpTabCount = allWebMcp.tabsWithTools.length;
-        const webMcpToolCount = allWebMcp.tabsWithTools.reduce(
-          (sum, entry) => sum + entry.toolCount,
-          0,
-        );
+        const webMcpToolCount = countAllWebMcpTools();
         const parts = [
           `${res.newlyIndexed} newly indexed`,
           `${res.reusedCache} fresh`,
@@ -300,10 +297,7 @@ export function createControlsDrawer({ llm, chat }) {
     const activeTools = (activeWebMcp.tools || []).filter(
       (t) => !t.annotations?.debugging,
     );
-    const totalAcrossTabs = (allWebMcp.tabsWithTools || []).reduce(
-      (sum, entry) => sum + entry.toolCount,
-      0,
-    );
+    const totalAcrossTabs = countAllWebMcpTools();
     const badgeCount = Math.max(activeTools.length, totalAcrossTabs);
     webMcpDrawerBadge.textContent = String(badgeCount);
 
@@ -459,8 +453,6 @@ export function createControlsDrawer({ llm, chat }) {
     updateContextMeter,
     refreshIndexStats,
     refreshWebMcp,
-    openWebMcpSection: openSheet,
     triggerSyncTabs: () => syncTabsBtn.click(),
-    triggerFindDuplicates: () => findDuplicatesBtn.click(),
   };
 }

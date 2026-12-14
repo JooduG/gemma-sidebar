@@ -353,7 +353,13 @@ main {
   align-items: center;
 }
 
-[hidden],
+[hidden] {
+  /* Must beat every later display rule (.mode-options-drawer, .slot-pair,
+     .btn-icon, ...): at equal specificity the later rule would win and
+     silently break hiding. This is the one sanctioned !important. */
+  display: none !important;
+}
+
 .stack:empty,
 .cluster:empty {
   display: none;

@@ -12,10 +12,10 @@ import {
   CAPTURE_SPARSE_DOM_CHARS,
   CLUSTER_SIMILARITY_THRESHOLD,
   DUPLICATE_SIMILARITY_THRESHOLD,
+  GROUP_COLOR_PALETTE,
   makeToolResult,
   normalizeIds,
   truncate,
-  VALID_GROUP_COLORS,
 } from "./core.js";
 import {
   clusterOpenTabs,
@@ -44,8 +44,6 @@ import {
   executeWebMcpTool,
 } from "./webmcp.js";
 import { generateShortHeadline, runDedicatedTask } from "./writing.js";
-
-const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
 
 function toolError(summary, error, extraData = {}) {
   return makeToolResult({
@@ -102,7 +100,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "read_tabs",
     description:
-      "Read one or more open tabs efficiently without flooding context. mode='chunks' pulls only top matching SemanticEmbedder+DecisionModel chunks; mode='digest' runs 0-token Summarizer per tab; mode='raw' returns strictly bounded verbatim text (opt-in).",
+      "Read one or more open tabs efficiently without flooding context. mode='chunks' pulls only top matching SemanticEmbedder cosine chunks; mode='digest' runs 0-token Summarizer per tab; mode='raw' returns strictly bounded verbatim text (opt-in).",
     inputSchema: {
       type: "object",
       properties: {
@@ -215,7 +213,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "organize_tabs",
     description:
-      "Run 0-token semantic tab organization: 'cluster_preview' groups related open tabs by cosine similarity (>=0.72) and generates short group names via Summarizer; 'find_semantic_duplicates' detects near-duplicate tabs (>=0.88) verified by DecisionModel. Returns a preview plan without mutating tabs.",
+      "Run 0-token semantic tab organization: 'cluster_preview' groups related open tabs by cosine similarity (>=0.72) and generates short group names via Summarizer; 'find_semantic_duplicates' detects near-duplicate tabs (>=0.88 cosine similarity). Returns a preview plan without mutating tabs.",
     inputSchema: {
       type: "object",
       properties: {
@@ -320,7 +318,6 @@ export async function executeTool(
             query,
             currentWindowOnly: false,
             limit: Math.min(10, limit),
-            useDecisionRerank: true,
           });
           data.tabs = tabSearch;
           const strongCount = tabSearch.results.filter(
@@ -390,7 +387,6 @@ export async function executeTool(
             tabIds: targetIds,
             query,
             maxChunksPerTab: targetIds.length > 2 ? 2 : 3,
-            useDecisionRerank: Boolean(query),
           });
 
           const totalChunks = tabChunks.reduce(
@@ -437,7 +433,6 @@ export async function executeTool(
                 tabIds: [tab.tabId],
                 query,
                 maxChunksPerTab: 3,
-                useDecisionRerank: false,
               });
               sourceText = (chunkEntry?.chunks || [])
                 .map((c) => c.text)
@@ -543,7 +538,6 @@ export async function executeTool(
               tabIds: [tab.tabId],
               query,
               maxChunksPerTab: 3,
-              useDecisionRerank: false,
             });
             text = (chunkEntry?.chunks || []).map((c) => c.text).join("\n\n");
             source = chunkEntry?.indexSource || "title-url-only";
@@ -848,14 +842,13 @@ export async function executeTool(
           const dupes = await findSemanticDuplicateTabs({
             currentWindowOnly,
             threshold: DUPLICATE_SIMILARITY_THRESHOLD,
-            verifyWithDecisionModel: true,
           });
 
           return makeToolResult({
             ok: true,
             found: dupes.pairs.length > 0,
             summary: dupes.pairs.length
-              ? `${dupes.pairs.length} near-duplicate pair(s) (${dupes.verifiedByDecisionModel ? "DecisionModel verified" : "cosine"})`
+              ? `${dupes.pairs.length} near-duplicate pair(s) (cosine similarity)`
               : `0 near-duplicates across ${dupes.analyzedTabs} tab(s)`,
             data: {
               mode: "find_semantic_duplicates",

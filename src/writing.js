@@ -4,6 +4,7 @@
 // Strictly DOM-free; imports core.js, tabs.js, bridge.js.
 
 import {
+  attachProgress,
   detectLanguage,
   extractTextFromBlob,
   isTextDetectorSupported,
@@ -49,15 +50,6 @@ const REWRITER_LENGTH_MAP = {
   long: "longer",
   longer: "longer",
 };
-
-function attachDownloadMonitor(onStatus) {
-  return (monitor) => {
-    monitor.addEventListener("downloadprogress", (e) => {
-      const pct = Math.round((e.loaded || 0) * 100);
-      onStatus?.(`Downloading on-device model (${pct}%)...`);
-    });
-  };
-}
 
 async function fitTextToQuota(instance, text, runOpts = {}) {
   const quota = Number(instance?.inputQuota);
@@ -159,7 +151,7 @@ export async function runDedicatedTask({
   const rewriterTone = REWRITER_TONE_MAP[tone] || "as-is";
   const standardLen = STANDARD_LENGTH_MAP[length] || "medium";
   const rewriterLen = REWRITER_LENGTH_MAP[length] || "as-is";
-  const monitor = attachDownloadMonitor(onStatus);
+  const monitor = attachProgress("on-device model", onStatus);
 
   // Detect Swedish before running English-only task APIs
   const mainLang = await detectLanguage(text, { onStatus });

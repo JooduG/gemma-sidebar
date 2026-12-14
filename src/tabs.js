@@ -237,24 +237,6 @@ export async function openTab(rawUrl) {
   return { openedTabId: created.id, url: href, hostname: parsed.hostname };
 }
 
-export async function openUrlInNewTab(url) {
-  if (!url) return null;
-  try {
-    return await chrome.tabs.create({ url });
-  } catch {
-    return null;
-  }
-}
-
-export async function getTabGroupById(groupId) {
-  if (typeof groupId !== "number" || groupId < 0) return null;
-  try {
-    return await chrome.tabGroups.get(groupId);
-  } catch {
-    return null;
-  }
-}
-
 export async function resolveExistingTabs(tabIds = []) {
   const ids = normalizeIds(tabIds);
   if (!ids.length) return [];

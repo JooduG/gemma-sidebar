@@ -45,6 +45,11 @@ export const VALID_GROUP_COLORS = new Set([
   "orange",
 ]);
 
+// Tab-group palette: all valid colors except neutral grey (used for Auto-Group naming).
+export const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter(
+  (c) => c !== "grey",
+);
+
 const QUERY_STOPWORDS = new Set([
   "the",
   "and",

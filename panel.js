@@ -32,8 +32,6 @@ const chat = createChatController({
   onIndexMutated: () => drawer?.refreshIndexStats(),
   onWebMcpMutated: () => drawer?.refreshWebMcp({ scanAll: true }),
   onRequestSyncTabs: () => drawer?.triggerSyncTabs(),
-  onRequestFindDuplicates: () => drawer?.triggerFindDuplicates(),
-  onOpenWebMcp: () => drawer?.openWebMcpSection(),
 });
 
 drawer = createControlsDrawer({ llm, chat });
