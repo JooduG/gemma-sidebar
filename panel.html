@@ -342,6 +342,26 @@
           </div>
 
           <div id="chatControls" class="slot-pair">
+            <div
+              id="ctxMeter"
+              class="cluster ctx-meter"
+              title="Gemma 4 context window (auto-compacts at 75%)"
+            >
+              <small id="ctxLabel">Ctx 0 / 9.2k</small>
+              <span id="ctxCompactedTag" class="ui-badge is-zero" hidden
+                >compacted</span
+              >
+              <meter
+                id="ctxBar"
+                min="0"
+                max="1"
+                low="0.55"
+                high="0.75"
+                optimum="0"
+                value="0"
+                aria-hidden="true"
+              ></meter>
+            </div>
             <button
               id="toolsToggleBtn"
               type="button"
@@ -489,29 +509,6 @@
           >
             Rewrite
           </button>
-        </div>
-
-        <div class="bar telemetry-bar">
-          <div
-            id="ctxMeter"
-            class="cluster ctx-meter"
-            title="Gemma 4 context window (auto-compacts at 75%)"
-          >
-            <small id="ctxLabel">Ctx 0 / 9.2k</small>
-            <span id="ctxCompactedTag" class="ui-badge is-zero" hidden
-              >compacted</span
-            >
-            <meter
-              id="ctxBar"
-              min="0"
-              max="1"
-              low="0.55"
-              high="0.75"
-              optimum="0"
-              value="0"
-              aria-hidden="true"
-            ></meter>
-          </div>
         </div>
       </div>
     </footer>

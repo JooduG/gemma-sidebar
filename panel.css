@@ -566,8 +566,7 @@ footer[data-mode="rewrite"] {
   --mode-accent: var(--color-pink);
 }
 
-.status-row,
-.telemetry-bar {
+.status-row {
   padding: 0 0.75rem;
 }
 
@@ -768,11 +767,6 @@ footer[data-busy="true"] .console-pill {
 
 .mode-options-drawer.open {
   padding-block: var(--spacing-tight);
-  border-color: color-mix(
-    in oklch,
-    var(--mode-accent) 26%,
-    var(--color-gunmetal)
-  );
 }
 
 .drawer-unfold {
@@ -782,12 +776,26 @@ footer[data-busy="true"] .console-pill {
 
 .drawer-scroll {
   max-height: 52dvh;
+
+  /* Scrollable only once fully open: the open rule below delays the
+     hidden -> auto flip until the unfold finishes (same 0s + delay trick
+     as visibility), so no scrollbar flashes mid-animation. Closing flips
+     back instantly since this base rule carries no overflow transition. */
+  overflow-y: hidden;
+}
+
+.workspace-panel.open .drawer-scroll {
   overflow-y: auto;
+  transition: overflow-y 0s linear var(--drawer-open-duration);
+
+  /* Without this, discrete properties snap instantly and the delay above
+     is ignored (visibility is the legacy exception). Chrome 117+. */
+  transition-behavior: allow-discrete;
 }
 
 .drawer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 6.25rem));
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.375rem;
   align-items: center;
 }
@@ -861,6 +869,56 @@ footer[data-busy="true"] .console-pill {
   color: var(--color-frozen);
 }
 
+/* NOTE: split-row sizing lives here (not with .drawer-grid above) so the
+   lower-specificity base rules precede these — stylelint
+   no-descending-specificity. One dropdown left, two controls right; the
+   context slot absorbs the free space. Dropdowns stay 6.5rem, chat toggles
+   size to content so the inline meter has room to breathe. */
+.drawer-grid > .context-slot {
+  flex: 0 1 6.5rem;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.drawer-grid .combo-btn {
+  flex: 0 1 6.5rem;
+  min-width: 0;
+}
+
+.drawer-grid .inline-toggle {
+  flex: 0 1 auto;
+  inline-size: auto;
+  min-width: 0;
+}
+
+.ctx-meter {
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  min-width: 0;
+
+  small {
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+}
+
+/* Inline context meter (chat row only): stacked and centered — the label
+   sits centered over a full-slot bar, the only layout where a ~100px
+   middle slot fits everything without truncating or stubbing the bar. */
+.drawer-grid .ctx-meter {
+  flex-direction: column;
+  gap: 0.125rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-grid .ctx-meter meter {
+  flex: none;
+  inline-size: 100%;
+  max-width: none;
+}
+
 .context-popover {
   gap: 0.25rem;
   min-width: 12.5rem;
@@ -917,7 +975,7 @@ footer[data-busy="true"] .console-pill {
   }
 }
 
-/* ---------- Bottom Bar, Telemetry & @Mention Popover ---------- */
+/* ---------- Bottom Bar & @Mention Popover ---------- */
 
 .bottom-bar {
   gap: 0;
@@ -973,23 +1031,6 @@ footer[data-busy="true"] .console-pill {
 
 footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
   width: 14px;
-}
-
-.telemetry-bar {
-  padding-block: 0.25rem 0.375rem;
-  border-top: var(--border-subtle);
-}
-
-.ctx-meter {
-  flex: 1;
-  flex-wrap: nowrap;
-  gap: 0.5rem;
-  min-width: 0;
-
-  small {
-    font-size: 0.6875rem;
-    white-space: nowrap;
-  }
 }
 
 .mention-popover {
@@ -1056,12 +1097,6 @@ button:hover:enabled {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@container (max-width: 340px) {
-  .drawer-grid {
-    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 5.25rem));
   }
 }
 
