@@ -31,6 +31,11 @@
 :root {
   --border-subtle: 1px solid
     color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
+
+  /* Single width token for the options-row controls: context trigger,
+     tone/length combos, and chat toggles all share it so the three
+     dropdowns (and buttons) stay uniform. */
+  --drawer-control-width: 6.5rem;
   --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
   --t-std: var(--motion-standard-duration) var(--motion-standard-easing);
 
@@ -456,6 +461,11 @@ main {
   border-radius: var(--rounded-sharp);
 }
 
+/* Empty-state quick-action cards are borderless (panel background only). */
+.empty-state .ui-panel {
+  border: 0;
+}
+
 .empty-state button .stack,
 .mention-item {
   gap: 0.125rem;
@@ -872,25 +882,31 @@ footer[data-busy="true"] .console-pill {
 /* NOTE: split-row sizing lives here (not with .drawer-grid above) so the
    lower-specificity base rules precede these — stylelint
    no-descending-specificity. One dropdown left, two controls right; the
-   context slot absorbs the free space. Dropdowns stay 6.5rem, chat toggles
-   size to content so the inline meter has room to breathe. */
-.drawer-grid > .context-slot {
-  flex: 0 1 6.5rem;
+   context slot absorbs the free space. All three share
+   --drawer-control-width so buttons match dropdowns. */
+.drawer-grid > .context-slot,
+.drawer-grid .combo-btn,
+.drawer-grid .inline-toggle {
+  flex: 0 1 var(--drawer-control-width);
   min-width: 0;
+}
+
+.drawer-grid > .context-slot {
   margin-right: auto;
 }
 
-.drawer-grid .combo-btn {
-  flex: 0 1 6.5rem;
-  min-width: 0;
-}
-
 .drawer-grid .inline-toggle {
-  flex: 0 1 auto;
   inline-size: auto;
-  min-width: 0;
 }
 
+/* Borderless dropdowns/toggles: panel/input backgrounds only. */
+.drawer-grid .dock-ctl {
+  border: 0;
+}
+
+/* Base meter (overridden inside .drawer-grid below): flex row with label
+   beside the bar. Placed here so the lower-specificity base precedes the
+   higher-specificity drawer override — stylelint no-descending-specificity. */
 .ctx-meter {
   flex: 1;
   flex-wrap: nowrap;
@@ -980,7 +996,6 @@ footer[data-busy="true"] .console-pill {
 .bottom-bar {
   gap: 0;
   background: color-mix(in oklch, var(--color-chalk) 90%, transparent);
-  border-top: var(--border-subtle);
 }
 
 .mode-tabs {

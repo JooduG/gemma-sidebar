@@ -93,6 +93,27 @@ export function createControlsDrawer({ llm, chat }) {
   });
   controlsCloseBtn?.addEventListener("click", () => closeSheet());
 
+  // Click-outside (above only): a pointerdown in the feed — strictly above
+  // the drawer rect — dismisses the workspace drawer. Clicks inside the
+  // drawer, on the gear, or below it (composer / options / tabs) never
+  // close, so typing focus and the pill below are unaffected.
+  document.addEventListener("pointerdown", (event) => {
+    if (!controlsDrawer.classList.contains("open")) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      controlsDrawer.contains(target) ||
+      controlsToggleBtn?.contains(target)
+    ) {
+      return;
+    }
+    const rect = controlsDrawer.getBoundingClientRect();
+    const above = typeof event.clientY === "number" && event.clientY < rect.top;
+    if (above || target.closest("main")) {
+      closeSheet();
+    }
+  });
+
   // ---------- Tabs Section ----------
 
   async function refreshIndexStats() {
