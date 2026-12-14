@@ -7,7 +7,6 @@
 // - 0-token cosine tab clustering (>= 0.72) & near-duplicate detection (>= 0.88 + DecisionModel)
 // Strictly DOM-free; imports core.js, tabs.js, bridge.js, webmcp.js.
 
-import { detectLanguage, translateText } from "./bridge.js";
 import {
   canonicalizeUrl,
   chunkText,
@@ -343,75 +342,6 @@ export async function getIndexStats() {
   return { count, embeddingSpace: activeEmbeddingSpace };
 }
 
-// ---------- DecisionModel Helpers ----------
-
-function extractDecisionScore(entry, optionCount) {
-  if (!entry || typeof entry !== "object") return null;
-  if (typeof entry.score === "number") return entry.score;
-  if (typeof entry.expectedScore === "number") return entry.expectedScore;
-
-  if (entry.probabilities && typeof entry.probabilities === "object") {
-    let weighted = 0;
-    let totalProb = 0;
-    for (let i = 0; i < optionCount; i++) {
-      const p = Number(entry.probabilities[String(i)]);
-      if (!Number.isNaN(p)) {
-        weighted += i * p;
-        totalProb += p;
-      }
-    }
-    if (totalProb > 0) return weighted;
-  }
-  return null;
-}
-
-async function resolveEnglishModelQuery(cleanQuery) {
-  let modelQuery = cleanQuery;
-  let translatedFromSv = false;
-
-  const langInfo = await detectLanguage(cleanQuery);
-  if (langInfo.isSwedish) {
-    try {
-      const translated = await translateText(cleanQuery, "sv", "en", {
-        onlyIfAvailable: true,
-      });
-      if (translated && translated.trim()) {
-        modelQuery = translated.trim();
-        translatedFromSv = true;
-      }
-    } catch {
-      // Keep original query if translator is not yet downloaded
-    }
-  }
-
-  return { modelQuery, translatedFromSv };
-}
-
-function computeRankScore(candidate, hasDecision) {
-  const cosinePart = Math.max(0, candidate.cosineScore || 0);
-  const titleBonus = candidate.titleUrlBonus || 0;
-
-  if (!hasDecision || typeof candidate.decisionScore !== "number") {
-    return Number((cosinePart + titleBonus).toFixed(3));
-  }
-
-  const decisionNorm = Math.max(0, Math.min(1, candidate.decisionScore / 3));
-  const directAnswerBonus =
-    candidate.directAnswer &&
-    (candidate.decisionScore >= 1.1 || candidate.cosineScore >= 0.32)
-      ? 0.08
-      : 0;
-
-  return Number(
-    (
-      0.55 * cosinePart +
-      0.45 * decisionNorm +
-      directAnswerBonus +
-      titleBonus
-    ).toFixed(3),
-  );
-}
-
 // ---------- Tab Indexing (Chunks + Centroid + WebMCP Tool Descriptions) ----------
 
 function buildWebMcpChunkText(title, url, toolSummaries) {
@@ -594,46 +524,39 @@ export async function indexAllOpenTabs({
 
 // ---------- Shared Tab Vector Loader (Live + Pre-Discard Cache + Title Fallback) ----------
 
+function formatResolvedTabData(cached, inactive) {
+  return {
+    url: cached.url,
+    inactive,
+    indexSource: inactive ? "cached-before-discard" : "live-cached",
+    cachedAt: formatDateTime(cached.indexedAt),
+    chunks: cached.chunks,
+    centroid: getRecordCentroid(cached),
+    webMcpTools: cached.webMcpTools || [],
+  };
+}
+
+function isUsableCache(cached) {
+  return Boolean(
+    cached &&
+      cached.embeddingSpace === activeEmbeddingSpace &&
+      cached.chunks?.length,
+  );
+}
+
 async function resolveTabIndexData(tab, { cacheOnly = false } = {}) {
   const url = canonicalizeUrl(tab.url);
   const inactive = isTabInactive(tab);
 
   if (cacheOnly) {
     const cached = await getCachedPage(url);
-    if (
-      cached &&
-      cached.embeddingSpace === activeEmbeddingSpace &&
-      cached.chunks?.length
-    ) {
-      return {
-        url,
-        inactive,
-        indexSource: inactive ? "cached-before-discard" : "live-cached",
-        cachedAt: formatDateTime(cached.indexedAt),
-        chunks: cached.chunks,
-        centroid: getRecordCentroid(cached),
-        webMcpTools: cached.webMcpTools || [],
-      };
-    }
-    return null;
+    return isUsableCache(cached) ? formatResolvedTabData(cached, inactive) : null;
   }
 
   if (inactive) {
     const cached = await getCachedPage(url, { touch: true });
-    if (
-      cached &&
-      cached.embeddingSpace === activeEmbeddingSpace &&
-      cached.chunks?.length
-    ) {
-      return {
-        url,
-        inactive: true,
-        indexSource: "cached-before-discard",
-        cachedAt: formatDateTime(cached.indexedAt),
-        chunks: cached.chunks,
-        centroid: getRecordCentroid(cached),
-        webMcpTools: cached.webMcpTools || [],
-      };
+    if (isUsableCache(cached)) {
+      return formatResolvedTabData(cached, true);
     }
 
     const metaText = `Title: ${tab.title || "(untitled)"}\nURL: ${url}`;
@@ -653,13 +576,8 @@ async function resolveTabIndexData(tab, { cacheOnly = false } = {}) {
   if (!res?.record?.chunks?.length) return null;
 
   return {
-    url,
-    inactive: false,
+    ...formatResolvedTabData(res.record, false),
     indexSource: res.fromCache ? "live-cached" : "live-fresh",
-    cachedAt: formatDateTime(res.record.indexedAt),
-    chunks: res.record.chunks,
-    centroid: getRecordCentroid(res.record),
-    webMcpTools: res.record.webMcpTools || [],
   };
 }
 
@@ -759,13 +677,10 @@ export async function semanticSearchTabs({
   candidates.sort((a, b) => b.preRank - a.preRank);
 
   const rerankPool = candidates.slice(0, Math.max(6, maxResults));
-  let rerankInfo = { used: false };
-
-  if (useDecisionRerank && rerankPool.length) {
-  }
-
   for (const hit of rerankPool) {
-    hit.rankScore = computeRankScore(hit, rerankInfo.used);
+    hit.rankScore = Number(
+      (Math.max(0, hit.cosineScore || 0) + (hit.titleUrlBonus || 0)).toFixed(3),
+    );
     hit.weakMatch = hit.rankScore < 0.34;
   }
 
@@ -785,24 +700,17 @@ export async function semanticSearchTabs({
     ...(hit.webMcpToolNames.length ? { webMcpTools: hit.webMcpToolNames } : {}),
     rankScore: hit.rankScore,
     cosineScore: hit.cosineScore,
-    ...(typeof hit.decisionScore === "number"
-      ? { decisionScore: hit.decisionScore }
-      : {}),
     weakMatch: hit.weakMatch,
     snippet: hit.snippet,
   }));
 
   const hasStrongMatch = results.some(
-    (r) =>
-      r.rankScore >= 0.42 ||
-      (typeof r.decisionScore === "number" && r.decisionScore >= 1.25) ||
-      r.cosineScore >= 0.38,
+    (r) => r.rankScore >= 0.42 || r.cosineScore >= 0.38,
   );
 
   return {
     query: cleanQuery,
     embeddingSpace: activeEmbeddingSpace,
-    rerankedByDecisionModel: Boolean(rerankInfo.used),
     hasStrongMatch,
     searchedTabs: {
       live: liveIndexedCount,
@@ -834,7 +742,6 @@ export async function getTabTopChunks({
   const tabMap = new Map(allTabs.map((t) => [t.id, t]));
 
   const outputs = [];
-  const rerankCandidates = [];
 
   for (const id of ids) {
     const tab = tabMap.get(id);
@@ -909,19 +816,6 @@ export async function getTabTopChunks({
       chunks: scored,
     };
     outputs.push(tabEntry);
-
-    if (cleanQuery && useDecisionRerank) {
-      for (const ch of scored) {
-        rerankCandidates.push({
-          title: tabEntry.title,
-          url: tabEntry.url,
-          webMcpToolNames: tabEntry.webMcpToolNames,
-          snippet: ch.text,
-          cosineScore: ch.cosineScore || 0,
-          _chunkRef: ch,
-        });
-      }
-    }
   }
 
   return outputs;
@@ -1014,56 +908,30 @@ export async function findSemanticDuplicateTabs({
     getVector: (item) => item.centroid,
   });
 
-  const candidatePairs = rawPairs.slice(0, 12).map((p) => ({
+  const verifiedPairs = rawPairs.slice(0, 12).map((p) => ({
     similarity: p.similarity,
     exactCanonicalUrl: p.a.url === p.b.url,
-    a: p.a,
-    b: p.b,
-    decisionScore: null,
-    decisionConfirmed: null,
+    tabA: {
+      tabId: p.a.tabId,
+      title: p.a.title,
+      url: truncate(p.a.url, 150),
+      active: p.a.active,
+      isInactive: p.a.isInactive,
+    },
+    tabB: {
+      tabId: p.b.tabId,
+      title: p.b.title,
+      url: truncate(p.b.url, 150),
+      active: p.b.active,
+      isInactive: p.b.isInactive,
+    },
   }));
-
-  let verification = { used: false, verifiedCount: 0 };
-  if (verifyWithDecisionModel && candidatePairs.length) {
-  }
-
-  const verifiedPairs = candidatePairs
-    .filter((p) =>
-      verification.used
-        ? p.exactCanonicalUrl || p.decisionConfirmed !== false
-        : true,
-    )
-    .map((p) => ({
-      similarity: p.similarity,
-      exactCanonicalUrl: p.exactCanonicalUrl,
-      ...(typeof p.decisionScore === "number"
-        ? { decisionScore: p.decisionScore }
-        : {}),
-      ...(p.decisionConfirmed !== null
-        ? { decisionConfirmed: p.decisionConfirmed }
-        : {}),
-      tabA: {
-        tabId: p.a.tabId,
-        title: p.a.title,
-        url: truncate(p.a.url, 150),
-        active: p.a.active,
-        isInactive: p.a.isInactive,
-      },
-      tabB: {
-        tabId: p.b.tabId,
-        title: p.b.title,
-        url: truncate(p.b.url, 150),
-        active: p.b.active,
-        isInactive: p.b.isInactive,
-      },
-    }));
 
   return {
     embeddingSpace: activeEmbeddingSpace,
     threshold,
     analyzedTabs: items.length,
     skippedRestricted,
-    verifiedByDecisionModel: verification.used,
     pairs: verifiedPairs,
   };
 }

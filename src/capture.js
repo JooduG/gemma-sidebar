@@ -15,12 +15,7 @@ import {
   MAX_STITCH_PHYSICAL_HEIGHT,
   MAX_STITCH_SLICES,
 } from "./core.js";
-import {
-  getActiveTabInfo,
-  getPageText,
-  getTabById,
-  getTabTextById,
-} from "./tabs.js";
+import { getActiveTabInfo, getPageText, getTabById, getTabTextById } from "./tabs.js";
 
 let lastCaptureTimestamp = 0;
 let captureQueue = Promise.resolve();
@@ -607,6 +602,267 @@ async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
   });
 }
 
+export async function captureFullPageAsset({
+  onStatus = null,
+  onPhase = null,
+  onSliceProgress = null,
+  onCancelHandle = null,
+  onController = null,
+} = {}) {
+  const tab = await getActiveTabInfo();
+  if (!tab?.id || isRestrictedUrl(tab.url)) {
+    throw new Error("Cannot capture full page on this restricted URL.");
+  }
+
+  onPhase?.("picking");
+  onStatus?.(
+    "Hover & click the pane to capture (Esc or right-click to cancel)...",
+  );
+
+  const info = await pickScrollPane(tab.id, { onCancelHandle });
+  if (!info) {
+    onPhase?.("cancelled");
+    onStatus?.("");
+    return null;
+  }
+
+  if (info.clipWidth < 10 || info.clipHeight < 10) {
+    throw new Error("Selected pane has no visible area to capture.");
+  }
+
+  const controller = createStitchController();
+  onController?.(controller);
+  onPhase?.("capturing");
+
+  const targetFrame = { tabId: tab.id, frameIds: [info.frameId] };
+  const slices = [];
+  let scaleX = 1;
+  let scaleY = 1;
+  let drawnBottomCss = 0;
+
+  try {
+    await chrome.scripting.executeScript({
+      target: targetFrame,
+      args: [info.mode],
+      func: (mode) => {
+        const el =
+          mode === "element" ?
+            document.querySelector('[data-gemma-scroll-target="1"]')
+          : document.scrollingElement || document.documentElement;
+        el?.scrollTo({ top: 0, behavior: "instant" });
+      },
+    });
+    await controller.wait(140);
+    if (controller.stopRequested) return null;
+
+    const stepCss = Math.max(40, Math.min(info.clientHeight, info.clipHeight));
+    const maxScroll = Math.max(0, info.scrollHeight - info.clientHeight);
+    const plannedTotal = Math.min(
+      MAX_STITCH_SLICES,
+      Math.max(1, Math.ceil(info.scrollHeight / stepCss)),
+    );
+
+    for (let i = 0; i < MAX_STITCH_SLICES; i++) {
+      if (controller.stopRequested) break;
+
+      if (i === 0) {
+        onSliceProgress?.(1, plannedTotal);
+        onStatus?.(`Capturing slice 1 / ~${plannedTotal}...`);
+        const dataUrl = await throttleCaptureVisibleTab(
+          tab.windowId,
+          controller,
+        );
+        if (!dataUrl || controller.stopRequested) break;
+
+        const bitmap = await decodeDataUrlToBitmap(dataUrl);
+
+        scaleX = bitmap.width / info.viewportWidth;
+        scaleY = bitmap.height / info.viewportHeight;
+
+        slices.push({
+          bitmap,
+          srcYCss: info.clipTop,
+          heightCss: stepCss,
+          destYCss: 0,
+        });
+        drawnBottomCss = stepCss;
+
+        if (maxScroll <= 2) break;
+      } else {
+        if (i === 1) {
+          await chrome.scripting.executeScript({
+            target: targetFrame,
+            args: [info.mode],
+            func: (mode) => {
+              const root =
+                mode === "element" ?
+                  document.querySelector('[data-gemma-scroll-target="1"]')
+                : document.body;
+              if (!root) return;
+              for (const el of root.querySelectorAll("*")) {
+                const pos = getComputedStyle(el).position;
+                if (pos === "fixed" || pos === "sticky") {
+                  el.dataset.gemmaHidden = "1";
+                  el.dataset.gemmaPrevVis = el.style.visibility || "";
+                  el.style.setProperty("visibility", "hidden", "important");
+                }
+              }
+            },
+          });
+        }
+
+        const targetY = Math.min(i * stepCss, maxScroll);
+        const scrollResults = await chrome.scripting.executeScript({
+          target: targetFrame,
+          args: [info.mode, targetY],
+          func: (mode, y) => {
+            const el =
+              mode === "element" ?
+                document.querySelector('[data-gemma-scroll-target="1"]')
+              : document.scrollingElement || document.documentElement;
+            if (!el) return y;
+            el.scrollTo({ top: y, behavior: "instant" });
+            return el.scrollTop;
+          },
+        });
+        const actualY = scrollResults?.[0]?.result ?? targetY;
+
+        await controller.wait(150);
+        if (controller.stopRequested) break;
+
+        const currentTab = await getTabById(tab.id);
+        if (!currentTab?.active) break;
+
+        onSliceProgress?.(i + 1, plannedTotal);
+        onStatus?.(`Capturing slice ${i + 1} / ~${plannedTotal}...`);
+
+        const dataUrl = await throttleCaptureVisibleTab(
+          tab.windowId,
+          controller,
+        );
+        if (!dataUrl || controller.stopRequested) break;
+
+        const bitmap = await decodeDataUrlToBitmap(dataUrl);
+
+        const overlapCss = Math.max(0, drawnBottomCss - actualY);
+        const newHeightCss = stepCss - overlapCss;
+
+        if (newHeightCss <= 1) {
+          bitmap.close();
+          break;
+        }
+
+        slices.push({
+          bitmap,
+          srcYCss: info.clipTop + overlapCss,
+          heightCss: newHeightCss,
+          destYCss: drawnBottomCss,
+        });
+        drawnBottomCss += newHeightCss;
+
+        if (
+          actualY >= maxScroll - 2 ||
+          drawnBottomCss * scaleY >= MAX_STITCH_PHYSICAL_HEIGHT
+        ) {
+          break;
+        }
+      }
+    }
+
+    if (!slices.length) return null;
+
+    onPhase?.("stitching");
+    onStatus?.(
+      controller.stopRequested ?
+        `Stitching ${slices.length} captured slice(s)...`
+      : "Stitching lossless PNG...",
+    );
+
+    const outWidth = Math.round(info.clipWidth * scaleX);
+    const outHeight = Math.min(
+      MAX_STITCH_PHYSICAL_HEIGHT,
+      Math.round(drawnBottomCss * scaleY),
+    );
+
+    const canvas = new OffscreenCanvas(outWidth, outHeight);
+    const ctx = canvas.getContext("2d");
+
+    const srcX = Math.round(info.clipLeft * scaleX);
+    const srcW = outWidth;
+
+    for (const slice of slices) {
+      const destY = Math.round(slice.destYCss * scaleY);
+      const remaining = outHeight - destY;
+      if (remaining <= 0) break;
+
+      const drawH = Math.min(remaining, Math.round(slice.heightCss * scaleY));
+      const srcY = Math.round(slice.srcYCss * scaleY);
+      ctx.drawImage(
+        slice.bitmap,
+        srcX,
+        srcY,
+        srcW,
+        drawH,
+        0,
+        destY,
+        outWidth,
+        drawH,
+      );
+    }
+
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    const baseLabel =
+      info.frameId !== 0 ? "Full Pane (iframe)"
+      : info.mode === "element" ? "Full Pane"
+      : "Full Page";
+    const label =
+      controller.stopRequested ?
+        `${baseLabel} · stopped (${slices.length})`
+      : baseLabel;
+
+    return makeCaptureAsset(blob, outWidth, outHeight, "full", label, {
+      tabId: tab.id,
+      url: tab.url || "",
+    });
+  } finally {
+    onController?.(null);
+    slices.forEach((s) => s.bitmap.close());
+    try {
+      await chrome.scripting.executeScript({
+        target: targetFrame,
+        args: [info.mode, info.originalScrollTop],
+        func: (mode, origTop) => {
+          for (const el of document.querySelectorAll(
+            '[data-gemma-scroll-target="1"]',
+          )) {
+            if (mode === "element") {
+              el.scrollTo({ top: origTop, behavior: "instant" });
+              delete el.dataset.gemmaScrollTarget;
+            }
+          }
+          for (const el of document.querySelectorAll(
+            '[data-gemma-hidden="1"]',
+          )) {
+            const prev = el.dataset.gemmaPrevVis;
+            if (prev) el.style.visibility = prev;
+            else el.style.removeProperty("visibility");
+            delete el.dataset.gemmaHidden;
+            delete el.dataset.gemmaPrevVis;
+          }
+          if (mode !== "element") {
+            const docEl = document.scrollingElement || document.documentElement;
+            docEl?.scrollTo({ top: origTop, behavior: "instant" });
+          }
+        },
+      });
+    } catch {
+      // Tab or frame may have navigated mid-capture
+    }
+    onPhase?.("done");
+    onStatus?.("");
+  }
+}
+
 // ---------- Unified Capture Context Extraction (DOM + Sparse-DOM OCR Fallback) ----------
 
 export async function extractCaptureContext(
@@ -635,9 +891,9 @@ export async function extractCaptureContext(
 
   if (isWebCapture) {
     domText =
-      asset.tabId != null
-        ? await getTabTextById(asset.tabId, maxChars)
-        : await getPageText(maxChars);
+      asset.tabId != null ?
+        await getTabTextById(asset.tabId, maxChars)
+      : await getPageText(maxChars);
 
     if (domText.length >= sparseThreshold) {
       return {
@@ -652,9 +908,9 @@ export async function extractCaptureContext(
     }
 
     fallbackReason =
-      domText.length === 0
-        ? "empty-dom"
-        : `sparse-dom (<${sparseThreshold} chars: ${domText.length})`;
+      domText.length === 0 ?
+        "empty-dom"
+      : `sparse-dom (<${sparseThreshold} chars: ${domText.length})`;
   } else {
     fallbackReason = `non-dom-source (${asset.source})`;
   }

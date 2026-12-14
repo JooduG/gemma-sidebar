@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createLlmController } from "../src/llm.js";
+import { executeTool } from "../src/tools.js";
 import {
   executeWebMcpTool,
   normalizeSchema,
@@ -146,5 +147,75 @@ test("writing: allowDownload=false returns notice without calling create, and SV
   } finally {
     globalThis.Summarizer = origSum;
     globalThis.LanguageDetector = origLD;
+  }
+});
+
+test("llm: resets poisoned session after non-abort error in runTurn", async () => {
+  const origLM = globalThis.LanguageModel;
+  let createCalls = 0;
+  let turnCount = 0;
+
+  globalThis.LanguageModel = {
+    async availability() {
+      return "available";
+    },
+    async create() {
+      createCalls++;
+      return {
+        inputUsage: 10,
+        inputQuota: 9216,
+        async *promptStreaming() {
+          turnCount++;
+          if (turnCount === 1) throw new Error("boom");
+          yield "recovered";
+        },
+        destroy() {},
+      };
+    },
+  };
+
+  try {
+    const ctrl = createLlmController({
+      agentSystemPrompt: "agent",
+      basicSystemPrompt: "basic",
+      agentEnabled: false,
+    });
+    await assert.rejects(() => ctrl.runTurn({ payload: "first" }), /boom/);
+    const res = await ctrl.runTurn({ payload: "second" });
+    assert.equal(res.text, "recovered");
+    assert.equal(createCalls, 2);
+  } finally {
+    globalThis.LanguageModel = origLM;
+  }
+});
+
+test("tools: read_tabs mode='raw' returns raw tabs instead of falling through to list_tabs", async () => {
+  const origChrome = globalThis.chrome;
+  globalThis.chrome = {
+    tabs: {
+      async query() {
+        return [
+          { id: 7, url: "https://example.com", title: "Example", active: true },
+        ];
+      },
+      async get(id) {
+        return { id, url: "https://example.com", title: "Example", active: true };
+      },
+    },
+    scripting: {
+      async executeScript() {
+        return [{ frameId: 0, result: "Example body text" }];
+      },
+    },
+  };
+
+  try {
+    const res = await executeTool("read_tabs", { tabIds: [7], mode: "raw" });
+    assert.equal(res.ok, true);
+    assert.equal(res.found, true);
+    assert.equal(res.data.mode, "raw");
+    assert.equal(res.data.tabs[0].text, "Example body text");
+  } finally {
+    globalThis.chrome = origChrome;
   }
 });

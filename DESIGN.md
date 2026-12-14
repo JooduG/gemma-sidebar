@@ -15,8 +15,8 @@ colors:
   teal: "oklch(0.75 0.13 196)"
   yellow: "oklch(0.87 0.16 90)"
   red: "oklch(0.64 0.21 25)"
-  pink: xxx
-  purple: xxx
+  pink: "oklch(0.74 0.15 350)"
+  purple: "oklch(0.73 0.15 300)"
 typography:
   heading:
     fontFamily: '"Ubuntu Sans", "Inter", system-ui, sans-serif'
@@ -89,7 +89,7 @@ components:
 
 ## Overview
 
-Varde is a matte-obsidian Chrome side panel built on native Chromium primitives (`appearance: base-select`, `details::details-content`, `[popover]`, `<dialog>`, `field-sizing: content`, View Transitions). `{colors.blue}` marks Gemma 4 inference; `{colors.teal}` marks zero-token Chrome APIs (`Summarizer`, `Writer`, `Rewriter`, `Proofreader`, WebMCP).
+Varde is a matte-obsidian edge-to-edge Chrome side panel built on native Chromium primitives (`appearance: base-select`, `details::details-content`, `[popover]`, `<dialog closedby="any">`, `commandfor`/`command`, `field-sizing: content`, View Transitions). `{colors.blue}` marks Chat (Gemma 4), `{colors.teal}` marks Summarize, `{colors.purple}` marks Write, and `{colors.pink}` marks Rewrite.
 
 ## Typography
 
@@ -102,10 +102,10 @@ Varde is a matte-obsidian Chrome side panel built on native Chromium primitives 
 
 ## Layout
 
-- **Topbar**: Compact single-row header with title (`{typography.heading}`), status `{components.badge}`, and icon `{components.button}` triggers.
-- **Feed**: Scrollable conversation stream (`{typography.body}`) with `{typography.mono}` code/diff blocks and zero bordered mini-cards.
-- **Composer Dock**: Floating `{components.panel}` anchored at the bottom containing the `{components.input}` field and action `{components.button}` controls.
-- **Controls Sheet & Overlays**: Native `[popover]` and `<dialog>` containers styled as `{components.panel}` with `{spacing.tight}` internal rhythm.
+- **Topbar**: Edge-to-edge compact header with context meter, `{components.badge}`, clear-chat, and workspace triggers.
+- **Feed**: Scrollable conversation stream (`{typography.body}`) with subtle `{colors.chalk}` AI bubbles, hover-only copy pills, and `{typography.mono}` code/trace blocks.
+- **Composer Dock**: Edge-to-edge bottom console with 4 mode tabs, pixel-locked `{components.input}` + unified Context/Capture popover, and primary CTA.
+- **Workspace Sheet & Lightbox**: Edge-to-edge native `<dialog closedby="any">` containers styled as `{components.panel}` with `{spacing.tight}` internal rhythm.
 
 ## Do's and Don'ts
 

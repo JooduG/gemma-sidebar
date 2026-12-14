@@ -168,28 +168,6 @@ export async function getActiveSelectionText(maxChars = 8000) {
   }
 }
 
-export async function getSelectionOrPage(maxPageChars = 12000) {
-  const { text: selected, tab } = await getActiveSelectionText(maxPageChars);
-  if (selected) {
-    return {
-      source: "selection",
-      text: selected,
-      title: tab?.title || "",
-      url: tab?.url || "",
-      tabId: tab?.id ?? null,
-    };
-  }
-
-  const pageText = tab?.id ? await getTabTextById(tab.id, maxPageChars) : "";
-  return {
-    source: "page",
-    text: pageText,
-    title: tab?.title || "",
-    url: tab?.url || "",
-    tabId: tab?.id ?? null,
-  };
-}
-
 export async function readMultipleTabs(
   tabIds = [],
   { maxCharsPerTab = 8000 } = {},

@@ -1,5 +1,5 @@
-// Slim Top Header (context meter, MCP count indicator, Controls toggle)
-// and Single Unified Collapsible Drawer (Tabs, WebMCP, Proofread, Session & Settings).
+// Slim Topbar (context meter, MCP badge, Clear Chat, Workspace trigger)
+// and Clean-Slate Native <dialog> Workspace Sheet (Tabs + Page Tools).
 
 import {
   CLUSTER_SIMILARITY_THRESHOLD,
@@ -36,17 +36,15 @@ import { generateShortHeadline } from "./writing.js";
 const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
 
 export function createControlsDrawer({ llm, chat }) {
-  // Header elements
   const ctxLabel = document.getElementById("ctxLabel");
   const ctxCompactedTag = document.getElementById("ctxCompactedTag");
   const ctxBarFill = document.getElementById("ctxBarFill");
   const mcpIndicator = document.getElementById("mcpIndicator");
+  const clearChatBtn = document.getElementById("clearChatBtn");
   const controlsToggleBtn = document.getElementById("controlsToggleBtn");
+  const controlsCloseBtn = document.getElementById("controlsCloseBtn");
 
-  // Unified Drawer elements
-  const drawerBackdrop = document.getElementById("drawerBackdrop");
   const controlsDrawer = document.getElementById("controlsDrawer");
-  const drawerWebMcpSection = document.getElementById("drawerWebMcpSection");
   const tabsIndexBadge = document.getElementById("tabsIndexBadge");
   const tabsStatsLine = document.getElementById("tabsStatsLine");
   const syncTabsBtn = document.getElementById("syncTabsBtn");
@@ -55,12 +53,7 @@ export function createControlsDrawer({ llm, chat }) {
 
   const webMcpDrawerBadge = document.getElementById("webMcpDrawerBadge");
   const webMcpDemoBtn = document.getElementById("webMcpDemoBtn");
-  const activeWebMcpList = document.getElementById("activeWebMcpList");
-  const allWebMcpList = document.getElementById("allWebMcpList");
-
-  const proofreadBtn = document.getElementById("proofreadBtn");
-  const checkApisBtn = document.getElementById("checkApisBtn");
-  const clearChatBtn = document.getElementById("clearChatBtn");
+  const webMcpList = document.getElementById("webMcpList");
 
   let activeWebMcp = {
     tabId: null,
@@ -70,8 +63,6 @@ export function createControlsDrawer({ llm, chat }) {
     tools: [],
   };
   let allWebMcp = { scannedLiveTabs: 0, tabsWithTools: [] };
-
-  // ---------- Header Context Meter ----------
 
   function updateContextMeter(quota = null, sessionInfo = null) {
     const info = sessionInfo || llm.getSessionInfo();
@@ -90,38 +81,32 @@ export function createControlsDrawer({ llm, chat }) {
     ctxCompactedTag.classList.toggle("hidden", !info.compacted);
   }
 
-  // ---------- Drawer Open / Close ----------
-
-  function setDrawerOpen(open) {
+  function setSheetOpen(open) {
     controlsDrawer.classList.toggle("hidden", !open);
-    drawerBackdrop?.classList.toggle("hidden", !open);
-    controlsToggleBtn.setAttribute("aria-expanded", String(open));
+    controlsToggleBtn?.setAttribute("aria-expanded", String(open));
     if (open) {
       refreshIndexStats().catch(() => {});
       refreshWebMcp({ scanAll: true }).catch(() => {});
     }
   }
 
-  controlsToggleBtn.onclick = () => {
-    const isClosed = controlsDrawer.classList.contains("hidden");
-    setDrawerOpen(isClosed);
-  };
+  function openSheet() {
+    setSheetOpen(true);
+  }
 
-  drawerBackdrop?.addEventListener("click", () => setDrawerOpen(false));
+  function closeSheet() {
+    setSheetOpen(false);
+  }
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !controlsDrawer.classList.contains("hidden")) {
-      e.preventDefault();
-      setDrawerOpen(false);
-    }
+  controlsToggleBtn?.addEventListener("click", () => {
+    setSheetOpen(controlsDrawer.classList.contains("hidden"));
+  });
+  controlsCloseBtn?.addEventListener("click", () => closeSheet());
+  mcpIndicator?.addEventListener("click", () => {
+    setSheetOpen(controlsDrawer.classList.contains("hidden"));
   });
 
-  mcpIndicator.onclick = () => {
-    setDrawerOpen(true);
-    drawerWebMcpSection.open = true;
-  };
-
-  // ---------- Tabs Section (Merged Sync Tabs + Auto-Syncing Actions) ----------
+  // ---------- Tabs Section ----------
 
   async function refreshIndexStats() {
     if (typeof chrome === "undefined" || !chrome.tabs) return;
@@ -133,7 +118,7 @@ export function createControlsDrawer({ llm, chat }) {
       (t) => t.url && !isRestrictedUrl(t.url),
     ).length;
     tabsIndexBadge.textContent = `${count}/${validOpenCount} indexed`;
-    tabsStatsLine.textContent = `Open-tabs cache (${embeddingSpace}) · ${count} cached of ${validOpenCount} open tabs.`;
+    tabsStatsLine.textContent = `Cache (${embeddingSpace}) · ${count} of ${validOpenCount} open tabs.`;
   }
 
   async function syncTabsAndWebMcp({ currentWindowOnly = false } = {}) {
@@ -146,58 +131,52 @@ export function createControlsDrawer({ llm, chat }) {
     return indexRes;
   }
 
-  syncTabsBtn.onclick = async () => {
+  async function runDrawerTask(btn, label, fn) {
     if (chat.isBusy()) return;
-    syncTabsBtn.disabled = true;
-    chat.setStatus("Syncing open tabs & WebMCP tools…");
+    btn.disabled = true;
+    chat.setStatus(label);
     try {
+      await fn();
+    } catch (err) {
+      chat.postNotice(`${btn.textContent.trim()} failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      chat.setStatus("");
+    }
+  }
+
+  syncTabsBtn.onclick = () =>
+    runDrawerTask(syncTabsBtn, "Syncing open tabs & WebMCP tools…", async () => {
       const res = await syncTabsAndWebMcp({ currentWindowOnly: false });
       const webMcpTabCount = allWebMcp.tabsWithTools.length;
       const webMcpToolCount = allWebMcp.tabsWithTools.reduce(
         (sum, entry) => sum + entry.toolCount,
         0,
       );
-
       const parts = [
         `${res.newlyIndexed} newly indexed`,
         `${res.reusedCache} fresh`,
-      ];
-      if (res.inactiveWithCache) {
-        parts.push(`${res.inactiveWithCache} inactive (cached)`);
-      }
-      if (res.prunedStale) {
-        parts.push(`${res.prunedStale} closed pruned`);
-      }
-      parts.push(
+        ...(res.inactiveWithCache ? [`${res.inactiveWithCache} inactive (cached)`] : []),
+        ...(res.prunedStale ? [`${res.prunedStale} closed pruned`] : []),
         `${webMcpToolCount} WebMCP tool${webMcpToolCount === 1 ? "" : "s"} (${webMcpTabCount} tab${webMcpTabCount === 1 ? "" : "s"})`,
-      );
-
+      ];
+      closeSheet();
       chat.postZeroTokenCard({
         badge: "Tabs · Synced",
         markdown: `**Open tabs & WebMCP synced** (\`${res.embeddingSpace}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
       });
-    } catch (err) {
-      chat.postNotice(`Sync Tabs failed: ${err.message}`);
-    } finally {
-      syncTabsBtn.disabled = false;
-      chat.setStatus("");
-    }
-  };
+    });
 
-  autoGroupBtn.onclick = async () => {
-    if (chat.isBusy()) return;
-    autoGroupBtn.disabled = true;
-    chat.setStatus("Syncing unindexed tabs before clustering…");
-    try {
+  autoGroupBtn.onclick = () =>
+    runDrawerTask(autoGroupBtn, "Syncing & clustering open tabs…", async () => {
       await syncTabsAndWebMcp({ currentWindowOnly: true });
-      chat.setStatus("Clustering open tabs locally (0 Gemma tokens)…");
-
       const clustered = await clusterOpenTabs({
         currentWindowOnly: true,
         threshold: CLUSTER_SIMILARITY_THRESHOLD,
       });
 
       if (!clustered.clusters.length) {
+        closeSheet();
         chat.postNotice(
           `No semantic tab clusters found (>= ${CLUSTER_SIMILARITY_THRESHOLD} similarity) across ${clustered.analyzedTabs} tab(s) in this window.`,
           { badge: "Auto-Group" },
@@ -206,8 +185,6 @@ export function createControlsDrawer({ llm, chat }) {
       }
 
       const plan = [];
-      const sourceChips = [];
-
       for (let i = 0; i < clustered.clusters.length; i++) {
         const cluster = clustered.clusters[i];
         chat.setStatus(
@@ -219,125 +196,109 @@ export function createControlsDrawer({ llm, chat }) {
         const title = await generateShortHeadline(titlesText, {
           fallback: `Group ${i + 1}`,
         });
-        const color = GROUP_COLOR_PALETTE[i % GROUP_COLOR_PALETTE.length];
         plan.push({
           title,
-          color,
+          color: GROUP_COLOR_PALETTE[i % GROUP_COLOR_PALETTE.length],
           avgSimilarity: cluster.avgSimilarity,
           tabIds: cluster.tabs.map((t) => t.tabId),
           tabs: cluster.tabs,
         });
-        for (const t of cluster.tabs) {
-          sourceChips.push({
-            tabId: t.tabId,
-            title: truncate(t.title, 40),
-            isInactive: t.isInactive,
-          });
-        }
       }
 
-      const items = plan.map(
-        (g) =>
-          `${g.title} [${g.color}, ${g.tabIds.length} tabs, sim ${g.avgSimilarity}]: ${g.tabs.map((t) => truncate(t.title, 34)).join(" · ")}`,
+      closeSheet();
+      const approved = await chat.askConfirmationInFeed(
+        `Create ${plan.length} tab group(s)?`,
+        plan.map(
+          (g) =>
+            `${g.title} [${g.color}, ${g.tabIds.length} tabs, sim ${g.avgSimilarity}]: ${g.tabs.map((t) => truncate(t.title, 30)).join(" · ")}`,
+        ),
+        { confirmLabel: "Apply Groups", danger: false },
       );
+      if (!approved) return;
 
-      setDrawerOpen(false);
       for (const g of plan) {
         await groupTabs(g.tabIds, { title: g.title, color: g.color });
       }
       await chat.refreshActiveTabContext();
-      chat.postNotice(`Applied ${plan.length} tab group(s).`);
-    } catch (err) {
-      chat.postNotice(`Auto-Group failed: ${err.message}`);
-    } finally {
-      autoGroupBtn.disabled = false;
-      chat.setStatus("");
-    }
-  };
+      chat.postNotice(`Applied ${plan.length} tab group(s).`, {
+        badge: "Auto-Group",
+      });
+    });
 
-  findDuplicatesBtn.onclick = async () => {
-    if (chat.isBusy()) return;
-    findDuplicatesBtn.disabled = true;
-    chat.setStatus("Syncing unindexed tabs before duplicate scan…");
-    try {
-      await syncTabsAndWebMcp({ currentWindowOnly: false });
-      chat.setStatus("Checking exact & semantic duplicate tabs…");
+  findDuplicatesBtn.onclick = () =>
+    runDrawerTask(
+      findDuplicatesBtn,
+      "Checking exact & semantic duplicate tabs…",
+      async () => {
+        await syncTabsAndWebMcp({ currentWindowOnly: false });
+        const [exactDupes, semanticRes] = await Promise.all([
+          findExactDuplicateTabs({ currentWindowOnly: false }),
+          findSemanticDuplicateTabs({
+            currentWindowOnly: false,
+            threshold: DUPLICATE_SIMILARITY_THRESHOLD,
+          }),
+        ]);
 
-      const [exactDupes, semanticRes] = await Promise.all([
-        findExactDuplicateTabs({ currentWindowOnly: false }),
-        findSemanticDuplicateTabs({
-          currentWindowOnly: false,
-          threshold: DUPLICATE_SIMILARITY_THRESHOLD,
-          verifyWithDecisionModel: true,
-        }),
-      ]);
+        const closeCandidates = new Map();
+        const previewLines = [];
 
-      const closeCandidates = new Map();
-      const previewLines = [];
-      const sourceChips = [];
-
-      for (const tab of exactDupes) {
-        closeCandidates.set(tab.id, tab);
-        previewLines.push(
-          `[Exact URL] Close "${truncate(tab.title || tab.url, 55)}"`,
-        );
-        sourceChips.push({
-          tabId: tab.id,
-          title: truncate(tab.title || tab.url, 40),
-          isInactive: Boolean(tab.discarded),
-        });
-      }
-
-      for (const pair of semanticRes.pairs || []) {
-        if (pair.exactCanonicalUrl) continue;
-        const toClose =
-          pair.tabB.active && !pair.tabA.active ? pair.tabA : pair.tabB;
-        const toKeep = toClose === pair.tabA ? pair.tabB : pair.tabA;
-
-        if (!closeCandidates.has(toClose.tabId)) {
-          closeCandidates.set(toClose.tabId, {
-            id: toClose.tabId,
-            title: toClose.title,
-            url: toClose.url,
-          });
+        for (const tab of exactDupes) {
+          closeCandidates.set(tab.id, tab);
+          previewLines.push(
+            `[Exact URL] Close "${truncate(tab.title || tab.url, 52)}"`,
+          );
         }
-        const scoreTag =
-          typeof pair.decisionScore === "number"
-            ? `sim ${pair.similarity}, DM ${pair.decisionScore}/3`
-            : `sim ${pair.similarity}`;
-        previewLines.push(
-          `[Near-duplicate · ${scoreTag}] Close "${truncate(toClose.title, 42)}" (keep "${truncate(toKeep.title, 34)}")`,
+
+        for (const pair of semanticRes.pairs || []) {
+          if (pair.exactCanonicalUrl) continue;
+          const toClose =
+            pair.tabB.active && !pair.tabA.active ? pair.tabA : pair.tabB;
+          const toKeep = toClose === pair.tabA ? pair.tabB : pair.tabA;
+          if (!closeCandidates.has(toClose.tabId)) {
+            closeCandidates.set(toClose.tabId, {
+              id: toClose.tabId,
+              title: toClose.title,
+              url: toClose.url,
+            });
+          }
+          previewLines.push(
+            `[Near-duplicate · sim ${pair.similarity}] Close "${truncate(toClose.title, 40)}" (keep "${truncate(toKeep.title, 32)}")`,
+          );
+        }
+
+        closeSheet();
+        if (!closeCandidates.size) {
+          chat.postNotice(
+            `No exact or semantic near-duplicate tabs found across ${semanticRes.analyzedTabs} analyzed open tab(s).`,
+            { badge: "Duplicates" },
+          );
+          return;
+        }
+
+        const approved = await chat.askConfirmationInFeed(
+          `Close ${closeCandidates.size} duplicate tab(s)?`,
+          previewLines.slice(0, 10),
+          { confirmLabel: "Close Tabs", danger: true },
         );
-        sourceChips.push({
-          tabId: toClose.tabId,
-          title: truncate(toClose.title, 40),
-          isInactive: toClose.isInactive,
+        if (!approved) return;
+
+        const closed = await closeTabs([...closeCandidates.keys()]);
+        await syncCacheWithOpenTabs();
+        await refreshIndexStats();
+        chat.postNotice(`Closed ${closed.closedCount} duplicate tab(s).`, {
+          badge: "Duplicates",
         });
-      }
+      },
+    );
 
-      if (!closeCandidates.size) {
-        chat.postNotice(
-          `No exact or semantic near-duplicate tabs found across ${semanticRes.analyzedTabs} analyzed open tab(s).`,
-          { badge: "Duplicates" },
-        );
-        return;
-      }
+  // ---------- Unified WebMCP Page Tools List ----------
 
-      const idsToClose = [...closeCandidates.keys()];
-      setDrawerOpen(false);
-      const closed = await closeTabs(idsToClose);
-      await syncCacheWithOpenTabs();
-      await refreshIndexStats();
-      chat.postNotice(`Closed ${closed.closedCount} duplicate tab(s).`);
-    } catch (err) {
-      chat.postNotice(`Find Duplicates failed: ${err.message}`);
-    } finally {
-      findDuplicatesBtn.disabled = false;
-      chat.setStatus("");
-    }
-  };
-
-  // ---------- WebMCP Section ----------
+  function makeNote(text) {
+    const el = document.createElement("div");
+    el.className = "webmcp-empty";
+    el.textContent = text;
+    return el;
+  }
 
   function renderWebMcpSection() {
     const activeTools = (activeWebMcp.tools || []).filter(
@@ -349,33 +310,18 @@ export function createControlsDrawer({ llm, chat }) {
     );
     const badgeCount = Math.max(activeTools.length, totalAcrossTabs);
 
-    mcpIndicator.textContent = `MCP ${badgeCount}`;
-    mcpIndicator.classList.toggle("hidden", badgeCount === 0);
-    webMcpDrawerBadge.textContent = `${badgeCount} tool${badgeCount === 1 ? "" : "s"}`;
+    mcpIndicator.textContent = `WebMCP ${badgeCount}`;
+    mcpIndicator.classList.toggle("has-tools", badgeCount > 0);
+    webMcpDrawerBadge.textContent = String(badgeCount);
 
     webMcpDemoBtn.textContent = activeWebMcp.demoActive
-      ? "Remove Demo Tools"
-      : "Inject Demo Tools";
+      ? "Remove Demo"
+      : "Inject Demo";
     webMcpDemoBtn.disabled = Boolean(activeWebMcp.restricted);
 
-    activeWebMcpList.replaceChildren();
-    if (activeWebMcp.restricted) {
-      const msg = document.createElement("div");
-      msg.className = "webmcp-empty";
-      msg.textContent = "Restricted browser tab — switch to an https:// page.";
-      activeWebMcpList.appendChild(msg);
-    } else if (!activeWebMcp.supported) {
-      const msg = document.createElement("div");
-      msg.className = "webmcp-empty";
-      msg.textContent =
-        "document.modelContext not detected on this tab (#enable-webmcp-testing).";
-      activeWebMcpList.appendChild(msg);
-    } else if (!activeTools.length) {
-      const msg = document.createElement("div");
-      msg.className = "webmcp-empty";
-      msg.textContent = "No WebMCP tools registered on the active tab.";
-      activeWebMcpList.appendChild(msg);
-    } else {
+    webMcpList.replaceChildren();
+
+    if (activeTools.length) {
       for (const tool of activeTools) {
         const item = document.createElement("div");
         item.className = "webmcp-item";
@@ -386,7 +332,6 @@ export function createControlsDrawer({ llm, chat }) {
         const name = document.createElement("span");
         name.className = "webmcp-item-name";
         name.textContent = tool.name;
-        top.appendChild(name);
 
         const a = tool.annotations || {};
         const hintBadge = document.createElement("span");
@@ -402,8 +347,8 @@ export function createControlsDrawer({ llm, chat }) {
           : a.readOnlyHint
             ? "read-only"
             : "mutating";
-        top.appendChild(hintBadge);
 
+        top.append(name, hintBadge);
         item.appendChild(top);
         if (tool.description) {
           const desc = document.createElement("div");
@@ -411,20 +356,14 @@ export function createControlsDrawer({ llm, chat }) {
           desc.textContent = truncate(tool.description, 110);
           item.appendChild(desc);
         }
-        activeWebMcpList.appendChild(item);
+        webMcpList.appendChild(item);
       }
     }
 
-    allWebMcpList.replaceChildren();
-    if (!allWebMcp.tabsWithTools.length) {
-      const msg = document.createElement("div");
-      msg.className = "webmcp-empty";
-      msg.textContent = "No open live tabs currently expose WebMCP tools.";
-      allWebMcpList.appendChild(msg);
-      return;
-    }
-
-    for (const entry of allWebMcp.tabsWithTools) {
+    const otherTabs = (allWebMcp.tabsWithTools || []).filter(
+      (e) => !e.active || !activeTools.length,
+    );
+    for (const entry of otherTabs) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "webmcp-tab-btn";
@@ -436,12 +375,12 @@ export function createControlsDrawer({ llm, chat }) {
       const title = document.createElement("span");
       title.className = "webmcp-tab-title";
       title.textContent = truncate(entry.title, 44);
-      top.appendChild(title);
 
       const countBadge = document.createElement("span");
       countBadge.className = "badge is-zero";
       countBadge.textContent = `${entry.toolCount} tool${entry.toolCount === 1 ? "" : "s"}`;
-      top.appendChild(countBadge);
+
+      top.append(title, countBadge);
 
       const names = document.createElement("div");
       names.className = "webmcp-item-desc";
@@ -456,7 +395,19 @@ export function createControlsDrawer({ llm, chat }) {
           setTimeout(() => chat.setStatus(""), 2000);
         }
       };
-      allWebMcpList.appendChild(btn);
+      webMcpList.appendChild(btn);
+    }
+
+    if (!webMcpList.childElementCount) {
+      webMcpList.appendChild(
+        makeNote(
+          activeWebMcp.restricted
+            ? "Restricted tab — open an https:// page or inject demo tools."
+            : !activeWebMcp.supported
+              ? "No WebMCP tools detected (#enable-webmcp-testing)."
+              : "No WebMCP tools exposed on open tabs.",
+        ),
+      );
     }
   }
 
@@ -480,6 +431,7 @@ export function createControlsDrawer({ llm, chat }) {
     if (chat.isBusy()) return;
     const active = await getActiveTabInfo();
     if (!active?.id || isRestrictedUrl(active.url)) {
+      closeSheet();
       chat.postNotice(
         "Open a normal https:// webpage first to inject WebMCP demo tools.",
       );
@@ -489,6 +441,7 @@ export function createControlsDrawer({ llm, chat }) {
     try {
       const res = await toggleDemoWebMcpTools(active.id);
       await refreshWebMcp({ tabId: active.id, scanAll: true });
+      closeSheet();
       chat.postZeroTokenCard({
         badge: "WebMCP Demo",
         markdown: res.active
@@ -502,43 +455,13 @@ export function createControlsDrawer({ llm, chat }) {
     }
   };
 
-  // ---------- Proofread (Standalone Drawer Action) ----------
-
-  proofreadBtn.onclick = async () => {
-    if (chat.isBusy()) return;
-    setDrawerOpen(false);
-  };
-
-  // ---------- Session & Settings Section ----------
-
-  checkApisBtn.onclick = async () => {
-    checkApisBtn.disabled = true;
-    checkApisBtn.textContent = "Probing…";
-    try {
-      await refreshWebMcp({ scanAll: true });
-      const reportMd = "Capabilities report disabled.";
-      setDrawerOpen(false);
-      chat.postZeroTokenCard({
-        badge: "API Capabilities · 0-tok",
-        markdown: reportMd,
-        meta: "Capabilities probe · 0 chat tokens",
-      });
-    } catch (err) {
-      chat.postNotice(`Capabilities probe failed: ${err.message}`);
-    } finally {
-      checkApisBtn.disabled = false;
-      checkApisBtn.textContent = "Check APIs";
-    }
-  };
-
   clearChatBtn.onclick = () => {
     llm.reset();
     chat.clearAll();
     updateContextMeter();
-    setDrawerOpen(false);
+    closeSheet();
   };
 
-  // Initial paint
   updateContextMeter();
   refreshIndexStats().catch(() => {});
   refreshWebMcp({ scanAll: true }).catch(() => {});
@@ -547,10 +470,7 @@ export function createControlsDrawer({ llm, chat }) {
     updateContextMeter,
     refreshIndexStats,
     refreshWebMcp,
-    openWebMcpSection: () => {
-      setDrawerOpen(true);
-      drawerWebMcpSection.open = true;
-    },
+    openWebMcpSection: openSheet,
     triggerSyncTabs: () => syncTabsBtn.click(),
     triggerFindDuplicates: () => findDuplicatesBtn.click(),
   };

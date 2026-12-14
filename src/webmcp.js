@@ -368,17 +368,19 @@ export async function executeWebMcpTool(
     };
   }
 
-  const argPreview =
-    Object.keys(args).length ? JSON.stringify(args) : "(no arguments)";
-  const kind =
-    annotations.consequentialHint ? "Consequential page tool" : "Page action";
+  const argPreview = Object.keys(args).length
+    ? JSON.stringify(args)
+    : "(no arguments)";
+  const kind = annotations.consequentialHint
+    ? "Consequential page tool"
+    : "Page action";
   const approved = await confirmAction(`${kind}: run "${toolMeta.name}"?`, [
     `Tab: ${truncate(tab.title || tab.url, 70)} (#${tab.id}${tab.active ? ", active" : ", background"})`,
     `Origin: ${toolMeta.origin}`,
     `Args: ${argPreview.slice(0, 180)}`,
-    ...(toolMeta.description ?
-      [`Effect: ${toolMeta.description.slice(0, 140)}`]
-    : []),
+    ...(toolMeta.description
+      ? [`Effect: ${toolMeta.description.slice(0, 140)}`]
+      : []),
   ]);
 
   if (!approved) {
@@ -394,7 +396,9 @@ export async function executeWebMcpTool(
     };
   }
 
-  const targetFrameId = Number.isInteger(toolMeta.frameId) ? toolMeta.frameId : 0;
+  const targetFrameId = Number.isInteger(toolMeta.frameId)
+    ? toolMeta.frameId
+    : 0;
 
   const scriptResults = await chrome.scripting.executeScript({
     target: { tabId, frameIds: [targetFrameId] },
@@ -405,7 +409,10 @@ export async function executeWebMcpTool(
         Promise.race([
           promise,
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`${label} timed out.`)), timeoutMs),
+            setTimeout(
+              () => reject(new Error(`${label} timed out.`)),
+              timeoutMs,
+            ),
           ),
         ]);
 
@@ -493,9 +500,9 @@ export async function executeWebMcpTool(
   }
 
   const rawString =
-    typeof result.value === "string" ?
-      result.value
-    : JSON.stringify(result.value);
+    typeof result.value === "string"
+      ? result.value
+      : JSON.stringify(result.value);
 
   let parsedObj = null;
   if (typeof result.value === "object") {
@@ -512,9 +519,8 @@ export async function executeWebMcpTool(
   const finalText = spotlightUntrusted(bounded);
 
   const zeroMatch = parsedObj?.found === false;
-  const summary =
-    zeroMatch ?
-      "0 matches (not found)"
+  const summary = zeroMatch
+    ? "0 matches (not found)"
     : `${bounded.length} chars${truncated ? " (truncated)" : ""} · spotlighted`;
 
   return {
@@ -538,7 +544,8 @@ export async function toggleDemoWebMcpTools(tabId) {
   if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
     return {
       ok: false,
-      error: "Cannot inject WebMCP demo tools on a missing, restricted, or inactive tab.",
+      error:
+        "Cannot inject WebMCP demo tools on a missing, restricted, or inactive tab.",
     };
   }
 
@@ -684,8 +691,8 @@ export async function toggleDemoWebMcpTools(tabId) {
                     ) {
                       return NodeFilter.FILTER_REJECT;
                     }
-                    return node.nodeValue?.toLowerCase().includes(lower) ?
-                        NodeFilter.FILTER_ACCEPT
+                    return node.nodeValue?.toLowerCase().includes(lower)
+                      ? NodeFilter.FILTER_ACCEPT
                       : NodeFilter.FILTER_SKIP;
                   },
                 },

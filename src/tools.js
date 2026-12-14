@@ -4,10 +4,6 @@
 // writing.js, capture.js, semantic.js.
 
 import {
-  getTranslatorAvailability,
-  isTextDetectorSupported,
-} from "./bridge.js";
-import {
   captureActiveTabAsset,
   extractCaptureContext,
   releaseCaptureAsset,
@@ -15,9 +11,7 @@ import {
 import {
   CAPTURE_SPARSE_DOM_CHARS,
   CLUSTER_SIMILARITY_THRESHOLD,
-  DEFAULT_EMBEDDING_SPACE,
   DUPLICATE_SIMILARITY_THRESHOLD,
-  formatDateTime,
   makeToolResult,
   normalizeIds,
   truncate,
@@ -26,7 +20,6 @@ import {
 import {
   clusterOpenTabs,
   findSemanticDuplicateTabs,
-  getSemanticEmbedderAvailability,
   getTabTopChunks,
   semanticSearchTabs,
 } from "./semantic.js";
@@ -53,6 +46,15 @@ import {
 import { generateShortHeadline, runDedicatedTask } from "./writing.js";
 
 const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
+
+function toolError(summary, error, extraData = {}) {
+  return makeToolResult({
+    ok: false,
+    found: false,
+    summary,
+    data: { error, ...extraData },
+  });
+}
 
 export const AGENT_SYSTEM_PROMPT = [
   "You are a concise, accurate local browser assistant running on-device in Chrome.",
@@ -296,12 +298,7 @@ export async function executeTool(
       case "search_memory": {
         const query = String(args.query || "").trim();
         if (!query) {
-          return makeToolResult({
-            ok: false,
-            found: false,
-            summary: "missing query",
-            data: { error: "Missing 'query' for search_memory." },
-          });
+          return toolError("missing query", "Missing 'query' for search_memory.");
         }
 
         const scope = ["all", "tabs", "bookmarks", "history"].includes(
@@ -515,6 +512,64 @@ export async function executeTool(
             data: { mode: "digest", tabs: digests },
           });
         }
+
+        // mode === "raw"
+        const rawTabs = await readMultipleTabs(targetIds, {
+          maxCharsPerTab: 5000,
+        });
+        const tabs = [];
+        let readableCount = 0;
+
+        for (const tab of rawTabs) {
+          if (tab.missing || tab.restricted) {
+            tabs.push({
+              tabId: tab.tabId,
+              title: tab.title,
+              url: tab.url,
+              status: tab.missing ? "missing" : "restricted",
+              isInactive: false,
+              text: "",
+            });
+            continue;
+          }
+
+          let text = tab.text;
+          let source = "dom";
+          if (tab.isInactive) {
+            const [chunkEntry] = await getTabTopChunks({
+              tabIds: [tab.tabId],
+              query,
+              maxChunksPerTab: 3,
+              useDecisionRerank: false,
+            });
+            text = (chunkEntry?.chunks || []).map((c) => c.text).join("\n\n");
+            source = chunkEntry?.indexSource || "title-url-only";
+          } else {
+            const resolved = await readActiveTabWithOcrFallback(
+              tab,
+              5000,
+              onStatus,
+            );
+            text = resolved.text;
+            source = resolved.source;
+          }
+          if (text.trim()) readableCount++;
+          tabs.push({
+            tabId: tab.tabId,
+            title: truncate(tab.title, 90),
+            url: truncate(tab.url, 150),
+            isInactive: tab.isInactive,
+            source,
+            text,
+          });
+        }
+
+        return makeToolResult({
+          ok: true,
+          found: readableCount > 0,
+          summary: `${readableCount}/${tabs.length} raw tab(s)`,
+          data: { mode: "raw", tabs },
+        });
       }
 
       case "list_tabs": {
@@ -914,31 +969,10 @@ export async function executeTool(
       }
 
       default:
-        return makeToolResult({
-          ok: false,
-          found: false,
-          summary: `unknown tool "${name}"`,
-          data: { error: `Unknown tool: ${name}` },
-        });
+        return toolError(`unknown tool "${name}"`, `Unknown tool: ${name}`);
     }
   } catch (err) {
     const message = err?.message || String(err);
-    return makeToolResult({
-      ok: false,
-      found: false,
-      summary: truncate(message, 120),
-      data: { error: message },
-    });
-  }
-}
-
-// ---------- Clean Built-In AI Capabilities Report (No SpeechRecognition, No Summarizer speed) ----------
-
-async function safeProbe(fn) {
-  try {
-    const res = await fn();
-    return String(res ?? "unknown");
-  } catch (err) {
-    return `error (${err?.name || "Error"})`;
+    return toolError(truncate(message, 120), message);
   }
 }

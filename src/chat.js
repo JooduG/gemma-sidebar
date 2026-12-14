@@ -1,6 +1,6 @@
 // Main Feed, Staged Capture Tray, @Tab Autocomplete (with scroll follow),
-// 4-Tab Symmetric Composer (Chat | Summarize | Write | Rewrite),
-// Flipping Scope/Source Slot, Live Selection Updates, and Drawer Proofread Runner.
+// 4-Tab Pixel-Locked Composer (Chat | Summarize | Write | Rewrite),
+// Unified Context + Capture + Scope Popover, and Shared Zero-Token Task Runner.
 
 import {
   extractTextFromBlob,
@@ -11,6 +11,7 @@ import {
   assetFromPastedImage,
   captureActiveTabAsset,
   captureDisplayWindowAsset,
+  captureFullPageAsset,
   classifyCaptureResolution,
   extractCaptureContext,
   releaseCaptureAsset,
@@ -23,60 +24,75 @@ import {
   truncate,
 } from "./core.js";
 import { isCrashBreakerError } from "./llm.js";
-import {
-  renderMarkdownToFragment,
-  renderProofreadDiffToFragment,
-} from "./render.js";
+import { renderMarkdownToFragment } from "./render.js";
 import { getTabTopChunks, semanticSearchTabs } from "./semantic.js";
 import {
   focusTab,
   getActiveSelectionText,
   getActiveTabInfo,
   getPageText,
-  getTabGroupById,
   isTabInactive,
-  openUrlInNewTab,
   queryTabs,
   readMultipleTabs,
 } from "./tabs.js";
 import { createIcon, createLightbox, guardedTransition } from "./ui.js";
 import { ocrToWriting, runDedicatedTask } from "./writing.js";
 
-const SUMMARIZE_LABELS = {
-  "key-points": "Key Points",
-  tldr: "TL;DR",
-  headline: "Headline",
-  teaser: "Teaser",
-};
+const SCOPE_LABELS = Object.freeze({
+  tab: "This Tab",
+  view: "Visible View",
+  group: "Tab Group",
+  all: "All Tabs",
+  prompt: "Prompt / Typed",
+});
 
-const REWRITE_TONE_LABELS = {
-  "more-formal": "More formal",
-  "as-is": "Same tone",
-  "more-casual": "More casual",
-};
-
-const LENGTH_LABELS = {
-  shorter: "Shorter",
-  "as-is": "Same length",
-  longer: "Longer",
-  short: "Short",
-  medium: "Medium",
-  long: "Long",
-};
+const MODE_CONFIG = Object.freeze({
+  chat: {
+    cta: "Send",
+    placeholder: "Ask Gemma 4… (@ tab, Ctrl+V image)",
+    emptyHint:
+      "Type @ to attach any open tab, or press Ctrl+V to stage a screenshot.",
+    badgeClass: "is-gemma",
+    scopes: ["tab", "view", "group", "all"],
+    defaultScope: "tab",
+  },
+  summarize: {
+    cta: "Summarize",
+    placeholder: "Optional focus (e.g. dates & numbers)…",
+    emptyHint: "Summarize this tab, a group, @Tab, or a pasted screenshot.",
+    badgeClass: "is-zero",
+    scopes: ["tab", "view", "group", "all"],
+    defaultScope: "tab",
+  },
+  write: {
+    cta: "Write",
+    placeholder: "What should Writer draft? (@ reference tab)",
+    emptyHint: "Draft text from a prompt, @Tab, selection, or screenshot.",
+    badgeClass: "is-write",
+    scopes: ["prompt", "tab"],
+    defaultScope: "prompt",
+  },
+  rewrite: {
+    cta: "Rewrite",
+    placeholder: "Paste text or optional rewrite note…",
+    emptyHint: "Rewrite typed text, a page selection, @Tab, or screenshot.",
+    badgeClass: "is-rewrite",
+    scopes: ["prompt", "tab"],
+    defaultScope: "prompt",
+  },
+});
 
 function collectSourceTabsFromToolData(toolName, data, targetMap) {
   if (!data || typeof data !== "object") return;
 
   const pushTab = (entry) => {
     const id = Number(entry?.tabId ?? entry?.id);
-    if (!Number.isInteger(id)) return;
-    if (!targetMap.has(id)) {
-      targetMap.set(id, {
-        tabId: id,
-        title: truncate(entry.title || entry.url || `Tab #${id}`, 42),
-        isInactive: Boolean(entry.isInactive),
-      });
-    }
+    if (!Number.isInteger(id) || targetMap.has(id)) return;
+    targetMap.set(id, {
+      tabId: id,
+      title: truncate(entry.title || entry.url || `Tab #${id}`, 42),
+      isInactive: Boolean(entry.isInactive),
+    });
   };
 
   if (toolName === "search_memory" && Array.isArray(data.tabs?.results)) {
@@ -88,16 +104,12 @@ function collectSourceTabsFromToolData(toolName, data, targetMap) {
       if (!t.missing && !t.restricted) pushTab(t);
     }
   } else if (toolName === "organize_tabs") {
-    if (Array.isArray(data.clusters)) {
-      for (const c of data.clusters) {
-        for (const t of c.tabs || []) pushTab(t);
-      }
+    for (const c of data.clusters || []) {
+      for (const t of c.tabs || []) pushTab(t);
     }
-    if (Array.isArray(data.pairs)) {
-      for (const p of data.pairs) {
-        if (p.tabA) pushTab(p.tabA);
-        if (p.tabB) pushTab(p.tabB);
-      }
+    for (const p of data.pairs || []) {
+      if (p.tabA) pushTab(p.tabA);
+      if (p.tabB) pushTab(p.tabB);
     }
   } else if (toolName === "manage_tabs" && data.focusedTabId) {
     pushTab({
@@ -114,10 +126,7 @@ export function createChatController({
   onIndexMutated = null,
   onWebMcpMutated = null,
   onRequestSyncTabs = null,
-  onRequestFindDuplicates = null,
-  onOpenWebMcp = null,
 }) {
-  // Hydrate brand tokens from single-source BRAND config
   for (const el of document.querySelectorAll("[data-brand-name]")) {
     el.textContent = BRAND.name;
   }
@@ -127,75 +136,84 @@ export function createChatController({
 
   const lightbox = createLightbox();
 
-  // DOM references
+  const statusRow = document.getElementById("statusRow");
   const statusStrip = document.getElementById("statusStrip");
+  const captureAbortBtn = document.getElementById("captureAbortBtn");
   const unifiedConsole = document.getElementById("unifiedConsole");
   const chatFeed = document.getElementById("chatFeed");
   const emptyState = document.getElementById("emptyState");
+  const emptyHint = document.getElementById("emptyHint");
 
   const captureTray = document.getElementById("captureTray");
   const captureThumbBtn = document.getElementById("captureThumbBtn");
   const captureThumbImg = document.getElementById("captureThumbImg");
   const captureTitle = document.getElementById("captureTitle");
-  const captureSourceBadge = document.getElementById("captureSourceBadge");
-  const captureResBadge = document.getElementById("captureResBadge");
   const captureDismissBtn = document.getElementById("captureDismissBtn");
   const captureSaveBtn = document.getElementById("captureSaveBtn");
   const captureCopyImgBtn = document.getElementById("captureCopyImgBtn");
   const captureCopyOcrBtn = document.getElementById("captureCopyOcrBtn");
-  const captureSummarizeBtn = document.getElementById("captureSummarizeBtn");
-  const captureAskBtn = document.getElementById("captureAskBtn");
 
   const mentionPopover = document.getElementById("mentionPopover");
   const mentionHeader = document.getElementById("mentionHeader");
   const mentionList = document.getElementById("mentionList");
 
+  const modeOptionsDrawer = document.getElementById("modeOptionsDrawer");
   const modeTabBtns = [...document.querySelectorAll(".mode-tab")];
-  const scopePickerWrap = document.getElementById("scopePickerWrap");
-  const scopeSelect = document.getElementById("scopeSelect");
-  const sourcePill = document.getElementById("sourcePill");
-  const sourcePillText = document.getElementById("sourcePillText");
-  const sourcePillClearBtn = document.getElementById("sourcePillClearBtn");
+  const contextTrigger = document.getElementById("contextTrigger");
+  const contextTriggerLabel = document.getElementById("contextTriggerLabel");
+  const contextClearBtn = document.getElementById("contextClearBtn");
+  const contextMenuPopover = document.getElementById("contextMenuPopover");
+  const scopeButtons = [
+    ...contextMenuPopover.querySelectorAll("[data-context-scope]"),
+  ];
 
-  const chatControls = document.getElementById("chatControls");
+  const controlsByMode = {
+    chat: document.getElementById("chatControls"),
+    summarize: document.getElementById("summarizeControls"),
+    write: document.getElementById("writeControls"),
+    rewrite: document.getElementById("rewriteControls"),
+  };
+
   const toolsToggleBtn = document.getElementById("toolsToggleBtn");
   const greedyToggleBtn = document.getElementById("greedyToggleBtn");
-
-  const summarizeControls = document.getElementById("summarizeControls");
   const sumTypeSelect = document.getElementById("sumTypeSelect");
   const sumLengthSelect = document.getElementById("sumLengthSelect");
-
-  const writeControls = document.getElementById("writeControls");
   const writeToneSelect = document.getElementById("writeToneSelect");
   const writeLengthSelect = document.getElementById("writeLengthSelect");
-
-  const rewriteControls = document.getElementById("rewriteControls");
   const rewriteToneSelect = document.getElementById("rewriteToneSelect");
   const rewriteLengthSelect = document.getElementById("rewriteLengthSelect");
 
   const attachedChipsEl = document.getElementById("attachedChips");
   const composerInput = document.getElementById("composerInput");
-  const captureMenuBtn = document.getElementById("captureMenuBtn");
-  const captureMenuPopover = document.getElementById("captureMenuPopover");
-  const captureSeeTabBtn = document.getElementById("captureSeeTabBtn");
-  const captureFullPaneBtn = document.getElementById("captureFullPaneBtn");
-  const captureWindowBtn = document.getElementById("captureWindowBtn");
-  const captureAbortBtn = document.getElementById("captureAbortBtn");
   const runBtn = document.getElementById("runBtn");
 
-  // Controller state
-  let mode = "chat"; // "chat" | "summarize" | "write" | "rewrite"
+  const allControls = [
+    ...modeTabBtns,
+    contextTrigger,
+    contextClearBtn,
+    toolsToggleBtn,
+    greedyToggleBtn,
+    sumTypeSelect,
+    sumLengthSelect,
+    writeToneSelect,
+    writeLengthSelect,
+    rewriteToneSelect,
+    rewriteLengthSelect,
+  ];
+
+  let mode = "chat";
+  let scope = "tab";
+  let modeOptionsOpen = false;
   let isBusy = false;
   let activeAbortController = null;
   let activePickerCancel = null;
   let activeStitchController = null;
   let clearSourceAction = null;
-
   let stagedCapture = null;
   const chatObjectUrls = [];
-  const attachedTabs = new Map(); // tabId -> { tabId, title, url, isInactive }
+  const attachedTabs = new Map();
 
-  let activeTabState = {
+  const activeTabState = {
     tabId: null,
     title: "",
     url: "",
@@ -207,8 +225,7 @@ export function createChatController({
   };
   let dismissedSelectionSig = "";
 
-  // @Mention autocomplete state
-  let mentionState = {
+  const mentionState = {
     open: false,
     startIndex: -1,
     endIndex: -1,
@@ -227,37 +244,34 @@ export function createChatController({
     );
   }
 
-  // ---------- Status Strip & Feed Helpers ----------
-
-  function setStatus(message = "") {
-    if (!message) {
-      statusStrip.textContent = "";
-      statusStrip.classList.add("hidden");
-      return;
-    }
-    statusStrip.textContent = message;
-    statusStrip.classList.remove("hidden");
+  function syncStatusRow() {
+    const hasStatus = Boolean(statusStrip.textContent.trim());
+    const hasAbort = !captureAbortBtn.classList.contains("hidden");
+    statusRow.classList.toggle("hidden", !hasStatus && !hasAbort);
   }
 
-  function hideEmptyState() {
-    emptyState.classList.add("hidden");
+  function setStatus(message = "") {
+    statusStrip.textContent = message;
+    syncStatusRow();
   }
 
   function scrollFeedToBottom() {
     chatFeed.scrollTop = chatFeed.scrollHeight;
   }
 
+  // ---------- Feed Message Builder ----------
+
   function appendMessage({
     role = "ai",
     engine = "gemma",
     badge = "",
+    badgeClass = null,
     text = "",
-    imageUrl = null,
-    copyLabel = "Copy",
     meta = "",
-    showCopy = role !== "notice",
+    imageUrl = null,
+    showCopy = role === "ai",
   }) {
-    hideEmptyState();
+    emptyState.classList.add("hidden");
 
     const msgEl = document.createElement("article");
     const classes = ["msg", role];
@@ -273,24 +287,35 @@ export function createChatController({
       headerEl.className = "msg-header";
 
       badgeEl = document.createElement("span");
-      badgeEl.className = `msg-kind-badge type-uppercase-label ${
-        engine === "zero-token"
+      badgeEl.className = `msg-kind-badge ${
+        badgeClass ||
+        (engine === "zero-token"
           ? "is-zero"
           : engine === "notice"
             ? "is-notice"
-            : "is-gemma"
+            : "is-gemma")
       }`;
       badgeEl.textContent = badge;
       headerEl.appendChild(badgeEl);
 
       bridgeTagEl = document.createElement("span");
-      bridgeTagEl.className = "msg-bridge-tag type-data hidden";
+      bridgeTagEl.className = "msg-bridge-tag hidden";
       bridgeTagEl.textContent = "sv↔en";
       bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
       headerEl.appendChild(bridgeTagEl);
 
       msgEl.appendChild(headerEl);
     }
+
+    const traceEl =
+      role === "ai"
+        ? (() => {
+            const el = document.createElement("div");
+            el.className = "tool-trace hidden";
+            msgEl.appendChild(el);
+            return el;
+          })()
+        : null;
 
     const bodyEl = document.createElement("div");
     bodyEl.className = "msg-body";
@@ -329,7 +354,7 @@ export function createChatController({
     footerEl.className = "msg-footer";
 
     const metaEl = document.createElement("span");
-    metaEl.className = "msg-meta type-data";
+    metaEl.className = "msg-meta";
     metaEl.textContent = meta;
     footerEl.appendChild(metaEl);
 
@@ -337,21 +362,18 @@ export function createChatController({
     if (showCopy) {
       copyBtn = document.createElement("button");
       copyBtn.type = "button";
-      copyBtn.className = "copy-btn type-interact";
-      copyBtn.textContent = copyLabel;
+      copyBtn.className = "copy-btn";
+      copyBtn.textContent = "Copy";
       copyBtn.onclick = async () => {
         try {
           await navigator.clipboard.writeText(rawText);
           copyBtn.textContent = "Copied ✓";
-          setTimeout(() => {
-            copyBtn.textContent = copyLabel;
-          }, 1400);
         } catch {
           copyBtn.textContent = "Failed";
-          setTimeout(() => {
-            copyBtn.textContent = copyLabel;
-          }, 1400);
         }
+        setTimeout(() => {
+          copyBtn.textContent = "Copy";
+        }, 1400);
       };
       footerEl.appendChild(copyBtn);
     }
@@ -371,31 +393,33 @@ export function createChatController({
         bodyEl.replaceChildren(renderMarkdownToFragment(rawText));
         scrollFeedToBottom();
       },
-      setProofreadDiff(diffSegments, cleanCopyText) {
-        rawText = String(cleanCopyText ?? "");
-        bodyEl.replaceChildren(renderProofreadDiffToFragment(diffSegments));
-        scrollFeedToBottom();
-      },
       setText(plain) {
         rawText = String(plain ?? "");
         bodyEl.textContent = rawText;
         scrollFeedToBottom();
       },
-      setBridged(bridged) {
-        if (bridgeTagEl) {
-          bridgeTagEl.classList.toggle("hidden", !bridged);
+      setError(errText) {
+        rawText = String(errText ?? "");
+        msgEl.classList.remove("gemma", "zero-token");
+        msgEl.classList.add("error");
+        if (badgeEl) {
+          badgeEl.className = "msg-kind-badge is-error";
+          badgeEl.textContent = "Error";
         }
+        copyBtn?.remove();
+        metaEl.textContent = "";
+        bodyEl.textContent = rawText;
+        scrollFeedToBottom();
+      },
+      setBridged(bridged) {
+        bridgeTagEl?.classList.toggle("hidden", !bridged);
       },
       setMeta(nextMeta) {
         metaEl.textContent = nextMeta || "";
       },
       setSources(tabs = []) {
         sourcesEl.replaceChildren();
-        if (!tabs.length) {
-          sourcesEl.classList.add("hidden");
-          return;
-        }
-        sourcesEl.classList.remove("hidden");
+        sourcesEl.classList.toggle("hidden", !tabs.length);
         for (const tab of tabs) {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -453,12 +477,9 @@ export function createChatController({
         resultSpan.textContent = "running…";
 
         summary.append(iconSpan, nameSpan, resultSpan);
-        details.appendChild(summary);
-
         const pre = document.createElement("pre");
         pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
-        details.appendChild(pre);
-
+        details.append(summary, pre);
         traceEl.appendChild(details);
         scrollFeedToBottom();
 
@@ -487,11 +508,10 @@ export function createChatController({
       ) {
         return new Promise((resolve) => {
           const host = traceEl || bodyEl;
-          if (traceEl) traceEl.classList.remove("hidden");
+          traceEl?.classList.remove("hidden");
 
           const card = document.createElement("div");
           card.className = "confirm-card";
-
           const titleEl = document.createElement("div");
           titleEl.className = "confirm-title";
           titleEl.textContent = title;
@@ -510,12 +530,10 @@ export function createChatController({
 
           const actions = document.createElement("div");
           actions.className = "confirm-actions";
-
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
           cancelBtn.className = "btn btn-compact";
           cancelBtn.textContent = "Cancel";
-
           const okBtn = document.createElement("button");
           okBtn.type = "button";
           okBtn.className = `btn btn-compact ${danger ? "btn-danger" : "btn-zero"}`;
@@ -527,7 +545,6 @@ export function createChatController({
             resolve(approved);
           };
           const onAbort = () => settle(false);
-
           cancelBtn.onclick = () => settle(false);
           okBtn.onclick = () => settle(true);
           signal?.addEventListener("abort", onAbort, { once: true });
@@ -557,15 +574,14 @@ export function createChatController({
       showCopy: false,
     });
     if (typeof retryAction === "function") {
-      msg.addActionButton(retryLabel, async () => {
-        await retryAction();
-      });
+      msg.addActionButton(retryLabel, () => retryAction());
     }
     return msg;
   }
 
   function postZeroTokenCard({
     badge,
+    badgeClass = "is-zero",
     markdown,
     meta = "0 chat tokens",
     sources = [],
@@ -575,9 +591,9 @@ export function createChatController({
       role: "ai",
       engine: "zero-token",
       badge,
+      badgeClass,
       text: "",
       meta,
-      copyLabel: "Copy",
     });
     msg.setBridged(bridged);
     msg.setMarkdown(markdown);
@@ -585,36 +601,42 @@ export function createChatController({
     return msg;
   }
 
-  // ---------- Auto-Growing Textarea & Attached @Tab Chips ----------
+  async function askConfirmationInFeed(title, items = [], opts = {}) {
+    const msg = appendMessage({
+      role: "ai",
+      engine: "zero-token",
+      badge: "Confirm",
+      text: "",
+      showCopy: false,
+    });
+    const approved = await msg.askConfirmation(title, items, opts);
+    msg.el.remove();
+    return approved;
+  }
+
+  // ---------- Attached @Tab Chips & Auto-Resize ----------
 
   function autoResizeInput() {
     if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) {
       return;
     }
     composerInput.style.height = "auto";
-    composerInput.style.height = `${Math.min(132, Math.max(22, composerInput.scrollHeight))}px`;
+    composerInput.style.height = `${Math.min(132, Math.max(32, composerInput.scrollHeight))}px`;
   }
 
   function renderAttachedChips() {
     attachedChipsEl.replaceChildren();
-    if (!attachedTabs.size) {
-      attachedChipsEl.classList.add("hidden");
-      return;
-    }
-
-    attachedChipsEl.classList.remove("hidden");
+    attachedChipsEl.classList.toggle("hidden", !attachedTabs.size);
     for (const tab of attachedTabs.values()) {
       const chip = document.createElement("span");
       chip.className = "tab-chip";
 
       const label = document.createElement("span");
-      label.className = "tab-chip-text";
       label.textContent = `@${tab.title}`;
       label.title = tab.url || tab.title;
 
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
-      removeBtn.className = "tab-chip-remove";
       removeBtn.textContent = "×";
       removeBtn.title = "Remove attached tab";
       removeBtn.onclick = () => {
@@ -640,7 +662,7 @@ export function createChatController({
     updateComposerUI();
   }
 
-  // ---------- Active Tab / Live Selection / Flipping Scope ↔ Source Slot ----------
+  // ---------- Active Tab, Selection & Unified Context State ----------
 
   function applySelectionSnapshot(tabId, selText = "", totalChars = null) {
     const clean = String(selText || "").trim();
@@ -658,14 +680,10 @@ export function createChatController({
     const changed =
       activeTabState.selectionSig !== selectionSig ||
       activeTabState.hasSelection !== charLen > 0;
-
     activeTabState.hasSelection = charLen > 0;
     activeTabState.selectionChars = charLen;
     activeTabState.selectionSig = selectionSig;
-
-    if (changed) {
-      updateComposerUI();
-    }
+    if (changed) updateComposerUI();
   }
 
   function applyLiveSelection(tab, selText, totalChars) {
@@ -708,51 +726,28 @@ export function createChatController({
     activeTabState.groupId = groupId;
     activeTabState.groupTitle = groupTitle;
 
-    const groupOption = scopeSelect.querySelector('option[value="group"]');
-    if (groupOption) {
-      const inGroup = groupId > -1;
-      groupOption.disabled = !inGroup;
-      groupOption.textContent = inGroup
-        ? `Group (${truncate(groupTitle, 14)})`
-        : "Group (ungrouped)";
-      if (!inGroup && scopeSelect.value === "group") {
-        scopeSelect.value = "tab";
-      }
+    if (groupId < 0 && scope === "group") {
+      scope = MODE_CONFIG[mode].defaultScope;
     }
 
     applySelectionSnapshot(tab?.id ?? null, selText, selText.length);
     updateComposerUI();
   }
 
-  function isZeroTokenMode() {
-    return mode !== "chat";
-  }
-
-  // Returns { kind: "scope" } OR { kind: "source", label, clearable, onClear }
-  function resolveScopeSlotState() {
-    const supportsScope = mode === "chat" || mode === "summarize";
-
+  function resolveContextState() {
     if (stagedCapture) {
       return {
-        kind: "source",
-        label:
-          mode === "chat"
-            ? `Source: ${stagedCapture.label} capture`
-            : "Source: Capture (OCR)",
-        clearable: true,
+        label: `Capture · ${stagedCapture.label}`,
+        isOverride: true,
         onClear: () => releaseStagedCapture(),
       };
     }
-
     if (attachedTabs.size) {
       const count = attachedTabs.size;
       const single = count === 1 ? [...attachedTabs.values()][0] : null;
       return {
-        kind: "source",
-        label: single
-          ? `Source: @${truncate(single.title, 16)}`
-          : `Source: ${count} @Tabs`,
-        clearable: true,
+        label: single ? `@${truncate(single.title, 18)}` : `${count} @Tabs`,
+        isOverride: true,
         onClear: () => {
           attachedTabs.clear();
           renderAttachedChips();
@@ -760,12 +755,10 @@ export function createChatController({
         },
       };
     }
-
     if (hasActiveSelectionOverride()) {
       return {
-        kind: "source",
-        label: `Source: Selection (${activeTabState.selectionChars}c)`,
-        clearable: true,
+        label: `Selection (${activeTabState.selectionChars}c)`,
+        isOverride: true,
         onClear: () => {
           dismissedSelectionSig = activeTabState.selectionSig;
           updateComposerUI();
@@ -773,23 +766,24 @@ export function createChatController({
       };
     }
 
-    if (supportsScope) {
-      return { kind: "scope" };
-    }
+    const allowed = MODE_CONFIG[mode].scopes;
+    const effective = allowed.includes(scope)
+      ? scope
+      : MODE_CONFIG[mode].defaultScope;
 
-    if (mode === "write") {
+    if (effective === "group" && activeTabState.groupId > -1) {
       return {
-        kind: "source",
-        label: "Source: Prompt",
-        clearable: false,
+        label: `Group (${truncate(activeTabState.groupTitle, 14)})`,
+        isOverride: false,
         onClear: null,
       };
     }
-
+    if (effective === "prompt" && mode === "rewrite" && composerInput.value.trim()) {
+      return { label: "Typed text", isOverride: false, onClear: null };
+    }
     return {
-      kind: "source",
-      label: composerInput.value.trim() ? "Source: Typed text" : "Source: Text",
-      clearable: false,
+      label: SCOPE_LABELS[effective] || "This Tab",
+      isOverride: false,
       onClear: null,
     };
   }
@@ -803,104 +797,64 @@ export function createChatController({
   }
 
   function updateComposerUI() {
-    // Dynamic console signature & busy shimmer
-    if (unifiedConsole) {
-      unifiedConsole.dataset.mode = mode;
-      unifiedConsole.dataset.busy = String(isBusy);
-    }
-    document.documentElement.dataset.generating = String(isBusy);
+    const cfg = MODE_CONFIG[mode];
+    if (!cfg.scopes.includes(scope)) scope = cfg.defaultScope;
 
-    // 4-tab active state
+    unifiedConsole.dataset.mode = mode;
+    unifiedConsole.dataset.busy = String(isBusy);
+    unifiedConsole.dataset.optionsOpen = String(modeOptionsOpen);
+    document.documentElement.dataset.generating = String(isBusy);
+    modeOptionsDrawer.classList.toggle("hidden", !modeOptionsOpen);
+
     for (const btn of modeTabBtns) {
       const active = btn.dataset.mode === mode;
-      btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-selected", String(active));
+      btn.toggleAttribute("focusgroupstart", active);
     }
 
-    // Left slot: Scope dropdown vs Source pill
-    const slot = resolveScopeSlotState();
-    if (slot.kind === "scope") {
-      scopePickerWrap.classList.remove("hidden");
-      sourcePill.classList.add("hidden");
-      clearSourceAction = null;
-    } else {
-      scopePickerWrap.classList.add("hidden");
-      sourcePill.classList.remove("hidden");
-      sourcePill.classList.toggle("is-gemma", !isZeroTokenMode());
-      sourcePillText.textContent = slot.label;
-      sourcePillClearBtn.classList.toggle("hidden", !slot.clearable);
-      clearSourceAction = slot.onClear;
+    for (const [key, el] of Object.entries(controlsByMode)) {
+      el.classList.toggle("hidden", key !== mode);
+    }
+    if (mode === "chat") syncChatTogglesUI();
+
+    const ctx = resolveContextState();
+    contextTriggerLabel.textContent = ctx.label;
+    contextTrigger.classList.toggle("is-override", ctx.isOverride);
+    contextClearBtn.classList.toggle("hidden", !ctx.isOverride);
+    clearSourceAction = ctx.onClear;
+
+    for (const btn of scopeButtons) {
+      const s = btn.dataset.contextScope;
+      btn.classList.toggle("hidden", !cfg.scopes.includes(s));
+      btn.classList.toggle("is-active", !ctx.isOverride && scope === s);
+      if (s === "group") {
+        const inGroup = activeTabState.groupId > -1;
+        btn.disabled = !inGroup;
+        btn.textContent = inGroup
+          ? `Tab Group (${truncate(activeTabState.groupTitle, 14)})`
+          : "Tab Group (none)";
+      }
     }
 
-    // Right slot: exactly one pair visible per tab
-    chatControls.classList.toggle("hidden", mode !== "chat");
-    summarizeControls.classList.toggle("hidden", mode !== "summarize");
-    writeControls.classList.toggle("hidden", mode !== "write");
-    rewriteControls.classList.toggle("hidden", mode !== "rewrite");
+    composerInput.placeholder = stagedCapture
+      ? `Ask or ${mode} staged capture…`
+      : cfg.placeholder;
+    if (emptyHint) emptyHint.textContent = cfg.emptyHint;
 
-    if (mode === "chat") {
-      syncChatTogglesUI();
-    }
-
-    // Contextual textarea placeholder
-    const hasExternal =
-      Boolean(stagedCapture) ||
-      attachedTabs.size > 0 ||
-      hasActiveSelectionOverride();
-
-    if (mode === "chat") {
-      composerInput.placeholder = stagedCapture
-        ? "Ask Gemma 4 about the staged capture (Enter to send)…"
-        : "Ask Gemma 4… (@ to attach tab, Ctrl+V image)";
-    } else if (mode === "summarize") {
-      composerInput.placeholder =
-        "Optional steering nudge (e.g. 'focus on dates & numbers') — or press Summarize…";
-    } else if (mode === "write") {
-      composerInput.placeholder = hasExternal
-        ? "What should Writer draft using the attached source?…"
-        : "What should Writer draft? (@ to attach reference tab)";
-    } else {
-      composerInput.placeholder = hasExternal
-        ? "Optional steering note (e.g. 'keep it direct, no fluff')…"
-        : "Paste or type text to rewrite…";
-    }
-
-    // Primary button styling & label
-    runBtn.classList.remove("is-gemma", "is-zero", "is-stop");
-    if (activeAbortController) {
-      runBtn.classList.add("is-stop");
-      runBtn.textContent = "Stop";
-    } else if (mode === "chat") {
-      runBtn.classList.add("is-gemma");
-      runBtn.textContent = "Send";
-    } else if (mode === "summarize") {
-      runBtn.classList.add("is-zero");
-      runBtn.textContent = "Summarize";
-    } else if (mode === "write") {
-      runBtn.classList.add("is-zero");
-      runBtn.textContent = "Write";
-    } else {
-      runBtn.classList.add("is-zero");
-      runBtn.textContent = "Rewrite";
-    }
+    const label = activeAbortController ? "Stop" : cfg.cta;
+    runBtn.classList.toggle("is-stop", Boolean(activeAbortController));
+    runBtn.setAttribute("aria-label", label);
+    runBtn.title = label;
+    runBtn.replaceChildren(
+      createIcon(activeAbortController ? "stop" : "send", "icon icon-sm"),
+    );
   }
 
   function setBusy(busy) {
     isBusy = busy;
-    for (const btn of modeTabBtns) btn.disabled = busy;
-    scopeSelect.disabled = busy;
-    sourcePillClearBtn.disabled = busy;
-    toolsToggleBtn.disabled = busy;
-    greedyToggleBtn.disabled = busy;
-    sumTypeSelect.disabled = busy;
-    sumLengthSelect.disabled = busy;
-    writeToneSelect.disabled = busy;
-    writeLengthSelect.disabled = busy;
-    rewriteToneSelect.disabled = busy;
-    rewriteLengthSelect.disabled = busy;
-    captureMenuBtn.disabled = busy;
-    captureAskBtn.disabled = busy;
-    captureSummarizeBtn.disabled = busy;
+    for (const ctl of allControls) {
+      if (ctl) ctl.disabled = busy;
+    }
     updateComposerUI();
   }
 
@@ -938,39 +892,19 @@ export function createChatController({
       captureTray.classList.add("hidden");
       return;
     }
-
     captureTray.classList.remove("hidden");
     captureThumbImg.src = stagedCapture.objectUrl;
-    captureTitle.textContent = `${stagedCapture.width} × ${stagedCapture.height} px`;
-
-    const sourceNames = {
-      tab: "Tab",
-      full: "Full Pane",
-      window: "Window",
-      clipboard: "Clipboard",
-    };
-    captureSourceBadge.textContent =
-      sourceNames[stagedCapture.source] || stagedCapture.label || "Capture";
-
-    const resInfo = classifyCaptureResolution(stagedCapture);
-    captureResBadge.className = "badge";
-    if (resInfo.tier === "native") captureResBadge.classList.add("is-native");
-    else if (resInfo.tier === "warn") captureResBadge.classList.add("is-warn");
-    captureResBadge.textContent = resInfo.label;
+    captureTitle.textContent = `${stagedCapture.width}×${stagedCapture.height}px`;
   }
 
-  function closeCaptureMenu() {
-    if (typeof captureMenuPopover.hidePopover === "function") {
-      if (captureMenuPopover.matches(":popover-open")) {
-        captureMenuPopover.hidePopover();
-      }
-    } else {
-      captureMenuPopover.classList.add("hidden");
+  function closeContextMenu() {
+    if (contextMenuPopover.matches(":popover-open")) {
+      contextMenuPopover.hidePopover();
     }
-    captureMenuBtn.setAttribute("aria-expanded", "false");
+    contextTrigger.setAttribute("aria-expanded", "false");
   }
 
-  // ---------- @Tab Autocomplete Popover (with Arrow-Key Scroll Follow) ----------
+  // ---------- @Tab Autocomplete Popover ----------
 
   function closeMentionPopover() {
     clearTimeout(mentionState.semanticTimer);
@@ -993,7 +927,6 @@ export function createChatController({
     }
 
     let activeEl = null;
-
     mentionState.items.forEach((item, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1011,22 +944,18 @@ export function createChatController({
       titleSpan.textContent = item.title;
       top.appendChild(titleSpan);
 
-      if (item.isInactive) {
+      if (item.isInactive || item.semanticScore) {
         const b = document.createElement("span");
-        b.className = "badge is-warn";
-        b.textContent = "inactive";
-        top.appendChild(b);
-      } else if (item.semanticScore) {
-        const b = document.createElement("span");
-        b.className = "badge is-zero";
-        b.textContent = `semantic ${item.semanticScore}`;
+        b.className = `badge ${item.isInactive ? "is-warn" : "is-zero"}`;
+        b.textContent = item.isInactive
+          ? "inactive"
+          : `semantic ${item.semanticScore}`;
         top.appendChild(b);
       }
 
       const urlSpan = document.createElement("span");
       urlSpan.className = "mention-url";
       urlSpan.textContent = item.url;
-
       btn.append(top, urlSpan);
       btn.onmousedown = (e) => {
         e.preventDefault();
@@ -1057,18 +986,15 @@ export function createChatController({
   async function updateMentionPopover() {
     const val = composerInput.value;
     const caret = composerInput.selectionStart ?? val.length;
-    const beforeCaret = val.slice(0, caret);
-    const match = beforeCaret.match(/(^|\s)@([^\s@]*)$/);
-
+    const match = val.slice(0, caret).match(/(^|\s)@([^\s@]*)$/);
     if (!match) {
       closeMentionPopover();
       return;
     }
 
     const query = match[2] || "";
-    const startIndex = caret - query.length - 1;
     mentionState.open = true;
-    mentionState.startIndex = startIndex;
+    mentionState.startIndex = caret - query.length - 1;
     mentionState.endIndex = caret;
     mentionState.query = query;
     mentionState.selectedIndex = 0;
@@ -1079,7 +1005,7 @@ export function createChatController({
     const tabs = await queryTabs({ currentWindowOnly: false, query });
     if (seq !== mentionState.requestSeq || !mentionState.open) return;
 
-    const lexicalItems = tabs
+    mentionState.items = tabs
       .filter((t) => t.id && !isRestrictedUrl(t.url) && !attachedTabs.has(t.id))
       .slice(0, 12)
       .map((t) => ({
@@ -1088,11 +1014,9 @@ export function createChatController({
         url: truncate(t.url || "", 70),
         isInactive: isTabInactive(t),
       }));
-
-    mentionState.items = lexicalItems;
     mentionPopover.classList.remove("hidden");
 
-    if (lexicalItems.length || query.length < 2) {
+    if (mentionState.items.length || query.length < 2) {
       renderMentionList(query ? `Matching "${query}"` : "Open tabs");
       return;
     }
@@ -1104,11 +1028,9 @@ export function createChatController({
           query,
           currentWindowOnly: false,
           limit: 6,
-          useDecisionRerank: false,
           cacheOnly: true,
         });
         if (seq !== mentionState.requestSeq || !mentionState.open) return;
-
         mentionState.items = (sem.results || [])
           .filter((r) => !attachedTabs.has(r.tabId))
           .map((r) => ({
@@ -1132,37 +1054,141 @@ export function createChatController({
     }, 240);
   }
 
-  // ---------- Scope Tab Resolution Helper ----------
+  // ---------- Shared Tab & Source Resolution ----------
 
-  async function resolveTabsForScope(scope) {
+  async function resolveTabsForScope(currentScope) {
     if (attachedTabs.size) {
-      const list = [];
-      for (const chip of attachedTabs.values()) {
-        list.push({
-          id: chip.tabId,
-          title: chip.title,
-          url: chip.url,
-          isInactive: chip.isInactive,
-        });
-      }
-      return list;
+      return [...attachedTabs.values()].map((c) => ({
+        id: c.tabId,
+        title: c.title,
+        url: c.url,
+        isInactive: c.isInactive,
+      }));
     }
-
-    if (scope === "group" && activeTabState.groupId > -1) {
+    if (currentScope === "group" && activeTabState.groupId > -1) {
       const tabs = await chrome.tabs.query({ groupId: activeTabState.groupId });
       return tabs.filter((t) => t.id && !isRestrictedUrl(t.url));
     }
-
-    if (scope === "all") {
+    if (currentScope === "all") {
       const tabs = await chrome.tabs.query({});
       return tabs.filter((t) => t.id && !isRestrictedUrl(t.url));
     }
-
     const active = await getActiveTabInfo();
     return active?.id && !isRestrictedUrl(active.url) ? [active] : [];
   }
 
-  // ---------- Execution: 1. Gemma 4 Chat ----------
+  async function readSingleTabText(tabId, query, maxChars) {
+    const [read] = await readMultipleTabs([tabId], { maxCharsPerTab: maxChars });
+    if (read?.isInactive) {
+      const [cached] = await getTabTopChunks({
+        tabIds: [tabId],
+        query,
+        maxChunksPerTab: 4,
+      });
+      return (cached?.chunks || []).map((c) => c.text).join("\n\n");
+    }
+    return read?.text || "";
+  }
+
+  async function resolveSingleSourceText({
+    maxChars = 11000,
+    allowActiveTab = true,
+    allowTypedFallback = true,
+    typedText = "",
+  }) {
+    const attachedSnapshot = [...attachedTabs.values()];
+    const sourceChips = [];
+
+    if (attachedSnapshot.length) {
+      const target = attachedSnapshot[0];
+      sourceChips.push({
+        tabId: target.tabId,
+        title: target.title,
+        isInactive: target.isInactive,
+      });
+      const text = await readSingleTabText(target.tabId, typedText, maxChars);
+      return {
+        text,
+        sourceLabel: `@${target.title}`,
+        steeringContext: typedText,
+        sourceChips,
+      };
+    }
+
+    if (hasActiveSelectionOverride()) {
+      const sel = await getActiveSelectionText(maxChars);
+      if (sel.text) {
+        if (sel.tab?.id) {
+          sourceChips.push({
+            tabId: sel.tab.id,
+            title: truncate(sel.tab.title || sel.tab.url, 42),
+            isInactive: false,
+          });
+        }
+        return {
+          text: sel.text,
+          sourceLabel: "Selection",
+          steeringContext: typedText,
+          sourceChips,
+        };
+      }
+    }
+
+    if (allowActiveTab) {
+      const active = await getActiveTabInfo();
+      if (active?.id && !isRestrictedUrl(active.url)) {
+        sourceChips.push({
+          tabId: active.id,
+          title: truncate(active.title || active.url, 42),
+          isInactive: isTabInactive(active),
+        });
+        let domText = await getPageText(maxChars);
+        let sourceLabel = scope === "view" ? "View" : "This Tab";
+        if (scope === "view" && domText.length < 200) {
+          let tempAsset = null;
+          try {
+            tempAsset = await captureActiveTabAsset();
+            const ctx = await extractCaptureContext(tempAsset, {
+              maxChars: Math.min(8000, maxChars),
+              onStatus: (m) => setStatus(m),
+            });
+            if (ctx.text) {
+              domText = ctx.text;
+              sourceLabel = "View (OCR)";
+            }
+          } catch {
+            // Keep DOM text
+          } finally {
+            releaseCaptureAsset(tempAsset);
+          }
+        }
+        return {
+          text: domText,
+          sourceLabel,
+          steeringContext: [
+            active.title ? `Webpage title: ${active.title}` : "",
+            typedText,
+          ]
+            .filter(Boolean)
+            .join(" | "),
+          sourceChips,
+        };
+      }
+    }
+
+    if (allowTypedFallback && typedText) {
+      return {
+        text: typedText,
+        sourceLabel: "Typed text",
+        steeringContext: "",
+        sourceChips: [],
+      };
+    }
+
+    return { text: "", sourceLabel: "", steeringContext: "", sourceChips: [] };
+  }
+
+  // ---------- 1. Gemma 4 Chat ----------
 
   async function runGemmaChat(promptText, captureAsset = null) {
     const cleanPrompt = String(promptText || "").trim();
@@ -1171,14 +1197,10 @@ export function createChatController({
     let previewUrl = null;
     if (captureAsset?.objectUrl) {
       previewUrl = captureAsset.objectUrl;
-      if (!chatObjectUrls.includes(previewUrl)) {
-        chatObjectUrls.push(previewUrl);
-      }
+      if (!chatObjectUrls.includes(previewUrl)) chatObjectUrls.push(previewUrl);
     }
 
-    const scope = scopeSelect.value;
     const attachedSnapshot = [...attachedTabs.values()];
-    const useSelectionOverride = hasActiveSelectionOverride();
     const chipPrefix = attachedSnapshot.length
       ? `${attachedSnapshot.map((t) => `[@${t.title}]`).join(" ")}\n`
       : "";
@@ -1194,7 +1216,6 @@ export function createChatController({
       engine: "gemma",
       badge: "Gemma 4",
       text: "Thinking locally…",
-      meta: "Gemma 4",
     });
 
     activeAbortController = new AbortController();
@@ -1202,14 +1223,12 @@ export function createChatController({
     setBusy(true);
 
     let bitmap = null;
-    const sourceTabMap = new Map();
-    for (const chip of attachedSnapshot) {
-      sourceTabMap.set(chip.tabId, {
-        tabId: chip.tabId,
-        title: chip.title,
-        isInactive: chip.isInactive,
-      });
-    }
+    const sourceTabMap = new Map(
+      attachedSnapshot.map((c) => [
+        c.tabId,
+        { tabId: c.tabId, title: c.title, isInactive: c.isInactive },
+      ]),
+    );
 
     try {
       const info = llm.getSessionInfo();
@@ -1224,7 +1243,6 @@ export function createChatController({
         const textPart = ctx.text
           ? `User request: ${cleanPrompt}\n\n${ctx.label} (use for exact wording of small text):\n"""\n${ctx.text}\n"""`
           : cleanPrompt;
-
         payload = [
           {
             role: "user",
@@ -1238,26 +1256,23 @@ export function createChatController({
         const contextBlocks = [];
 
         if (attachedSnapshot.length) {
-          setStatus(
-            `Pulling top chunks from ${attachedSnapshot.length} attached tab(s)…`,
-          );
+          setStatus(`Pulling top chunks from ${attachedSnapshot.length} tab(s)…`);
           const chunkResults = await getTabTopChunks({
             tabIds: attachedSnapshot.map((t) => t.tabId),
             query: cleanPrompt,
             maxChunksPerTab: 2,
-            useDecisionRerank: true,
           });
           for (const entry of chunkResults) {
             if (!entry.chunks?.length) continue;
-            const statusNote = entry.isInactive
+            const note = entry.isInactive
               ? ` [INACTIVE/discarded, source: ${entry.indexSource}${entry.cachedAt ? `, cached ${entry.cachedAt}` : ""}]`
               : "";
             contextBlocks.push(
-              `Attached tab #${entry.tabId} "${entry.title}"${statusNote}:\n${entry.chunks.map((c) => c.text).join("\n---\n")}`,
+              `Attached tab #${entry.tabId} "${entry.title}"${note}:\n${entry.chunks.map((c) => c.text).join("\n---\n")}`,
             );
           }
           setStatus("");
-        } else if (useSelectionOverride) {
+        } else if (hasActiveSelectionOverride()) {
           const sel = await getActiveSelectionText(4500);
           if (sel.text) {
             contextBlocks.push(
@@ -1272,36 +1287,13 @@ export function createChatController({
             }
           }
         } else if (scope === "view") {
-          const active = await getActiveTabInfo();
-          if (active?.id && !isRestrictedUrl(active.url)) {
-            const domText = await getPageText(5000);
-            if (domText.length >= 200) {
-              contextBlocks.push(
-                `Active view ("${active.title}"):\n"""\n${domText}\n"""`,
-              );
-            } else {
-              let tempAsset = null;
-              try {
-                tempAsset = await captureActiveTabAsset();
-                const ctx = await extractCaptureContext(tempAsset, {
-                  maxChars: 5000,
-                  onStatus: (m) => setStatus(m),
-                });
-                if (ctx.text) {
-                  contextBlocks.push(
-                    `${ctx.label} ("${active.title}"):\n"""\n${ctx.text}\n"""`,
-                  );
-                }
-              } catch {
-                if (domText) {
-                  contextBlocks.push(
-                    `Active view ("${active.title}"):\n"""\n${domText}\n"""`,
-                  );
-                }
-              } finally {
-                releaseCaptureAsset(tempAsset);
-              }
-            }
+          const src = await resolveSingleSourceText({
+            maxChars: 5000,
+            allowActiveTab: true,
+            allowTypedFallback: false,
+          });
+          if (src.text) {
+            contextBlocks.push(`Active view:\n"""\n${src.text}\n"""`);
           }
         } else if (scope === "group" && activeTabState.groupId > -1) {
           const groupTabs = await chrome.tabs.query({
@@ -1317,7 +1309,7 @@ export function createChatController({
           }
         } else if (scope === "all") {
           contextBlocks.push(
-            `Active scope: All open browser tabs. Use search_memory / read_tabs as needed.`,
+            "Active scope: All open browser tabs. Use search_memory / read_tabs as needed.",
           );
         } else {
           const active = await getActiveTabInfo();
@@ -1349,19 +1341,16 @@ export function createChatController({
         signal,
         onStatus: (m) => setStatus(m),
         onQuotaChange: (q) => onQuotaChange?.(q, llm.getSessionInfo()),
-        onCompacted: (ev) => {
+        onCompacted: (ev) =>
           postNotice(
             `Auto-compacted earlier context (${formatTokenCount(ev.beforeUsage)} → ${formatTokenCount(ev.afterUsage)} tokens) using 0-token Summarizer.`,
             { badge: "Context Compacted" },
-          );
-        },
-        onChunk: (fullText) => {
-          aiMsg.setMarkdown(fullText);
-        },
-        onToolStart: (toolName, args) => {
-          const step = aiMsg.addToolStep(toolName, args);
-          return { toolName, step };
-        },
+          ),
+        onChunk: (fullText) => aiMsg.setMarkdown(fullText),
+        onToolStart: (toolName, args) => ({
+          toolName,
+          step: aiMsg.addToolStep(toolName, args),
+        }),
         onToolFinish: (token, res) => {
           token?.step?.finish({
             ok: res.ok,
@@ -1370,24 +1359,13 @@ export function createChatController({
             data: res.data,
             error: res.error,
           });
-          if (token?.toolName) {
-            collectSourceTabsFromToolData(
-              token.toolName,
-              res.data,
-              sourceTabMap,
-            );
-            if (
-              token.toolName === "search_memory" ||
-              token.toolName === "organize_tabs"
-            ) {
-              onIndexMutated?.();
-            }
-            if (
-              token.toolName === "invoke_webmcp" ||
-              token.toolName === "list_tabs"
-            ) {
-              onWebMcpMutated?.();
-            }
+          if (!token?.toolName) return;
+          collectSourceTabsFromToolData(token.toolName, res.data, sourceTabMap);
+          if (["search_memory", "organize_tabs"].includes(token.toolName)) {
+            onIndexMutated?.();
+          }
+          if (["invoke_webmcp", "list_tabs"].includes(token.toolName)) {
+            onWebMcpMutated?.();
           }
         },
         confirmAction: (title, items) =>
@@ -1409,11 +1387,11 @@ export function createChatController({
       }
 
       const q = turnResult.quota || llm.getQuota();
-      const usageStr =
-        q.inputUsage !== null
-          ? `Ctx ${formatTokenCount(q.inputUsage)} / ${formatTokenCount(q.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT)} (${q.percent}%)`
-          : "Gemma 4";
-      aiMsg.setMeta(usageStr);
+      if (q.inputUsage !== null) {
+        aiMsg.setMeta(
+          `Ctx ${formatTokenCount(q.inputUsage)} / ${formatTokenCount(q.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT)} (${q.percent}%)`,
+        );
+      }
     } catch (err) {
       if (isCrashBreakerError(err)) {
         aiMsg.el.remove();
@@ -1427,9 +1405,7 @@ export function createChatController({
         }
       } else {
         console.error("[Chat]", err);
-        aiMsg.el.classList.remove("gemma");
-        aiMsg.el.classList.add("error");
-        aiMsg.setText(`Error: ${err?.message || String(err)}`);
+        aiMsg.setError(`Error: ${err?.message || String(err)}`);
       }
     } finally {
       bitmap?.close();
@@ -1440,7 +1416,7 @@ export function createChatController({
     }
   }
 
-  // ---------- Execution: 2. Summarize (0-Token Summarizer) ----------
+  // ---------- 2. Unified Zero-Token Task Runner (Summarize | Write | Rewrite) ----------
 
   function createTranslatorRetry(onReady) {
     return async () => {
@@ -1453,90 +1429,192 @@ export function createChatController({
     };
   }
 
-  async function runSummarize() {
+  async function runZeroTokenLifecycle(aiMsg, retryAction, fn) {
+    activeAbortController = new AbortController();
+    const { signal } = activeAbortController;
+    setBusy(true);
+    try {
+      const res = await fn(signal);
+      if (res?.kind === "notice") {
+        aiMsg.el.remove();
+        postNotice(res.text, {
+          badge: res.needsUserGesture ? "Language Pack" : "Notice",
+          retryAction: res.needsUserGesture ? retryAction : null,
+        });
+      }
+    } catch (err) {
+      if (isUserGestureError(err)) {
+        aiMsg.el.remove();
+        postNotice(err.message, { badge: "Language Pack", retryAction });
+      } else if (signal.aborted) {
+        if (!aiMsg.body.textContent.trim()) aiMsg.setText("Stopped.");
+      } else {
+        aiMsg.setError(`Error: ${err?.message || String(err)}`);
+      }
+    } finally {
+      activeAbortController = null;
+      setBusy(false);
+      setStatus("");
+    }
+  }
+
+  function selectedLabel(selectEl) {
+    return selectEl.options[selectEl.selectedIndex]?.text || selectEl.value;
+  }
+
+  async function runWritingTask(taskMode = mode) {
     if (isBusy) return;
 
-    const summaryType = sumTypeSelect.value;
-    const length = sumLengthSelect.value;
-    const label = SUMMARIZE_LABELS[summaryType] || "Summarize";
-    const scope = scopeSelect.value;
+    const cfg = MODE_CONFIG[taskMode];
     const typedText = composerInput.value.trim();
     const attachedSnapshot = [...attachedTabs.values()];
     const captureSnapshot = stagedCapture;
-    const useSelectionOverride = hasActiveSelectionOverride();
+    const retrySelf = createTranslatorRetry(() => runWritingTask(taskMode));
 
-    const retrySelf = createTranslatorRetry(() => runSummarize());
-
-    // Priority 1: Staged Capture (OCR → Summarize)
-    if (captureSnapshot?.blob) {
+    if (taskMode === "write") {
+      if (!typedText) {
+        setStatus("Enter a short writing prompt first.");
+        setTimeout(() => setStatus(""), 2000);
+        return;
+      }
+      const tone = writeToneSelect.value;
+      const length = writeLengthSelect.value;
       appendMessage({
         role: "user",
-        text: `${label} · Capture (OCR)${typedText ? ` — "${typedText}"` : ""}`,
-        imageUrl: captureSnapshot.objectUrl,
+        text: `Write (${selectedLabel(writeToneSelect)} · ${selectedLabel(writeLengthSelect)}): ${typedText}`,
       });
-      if (!chatObjectUrls.includes(captureSnapshot.objectUrl)) {
-        chatObjectUrls.push(captureSnapshot.objectUrl);
-      }
-
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${label} · 0-tok`,
-        text: "Running local OCR & summarizing…",
-        meta: `OCR → ${label} · 0 chat tokens`,
+        badge: "Write · 0-tok",
+        badgeClass: cfg.badgeClass,
+        text: "Drafting locally (0 chat tokens)…",
+        meta: `Writer · 0 chat tokens`,
       });
 
-      activeAbortController = new AbortController();
-      const { signal } = activeAbortController;
-      setBusy(true);
+      await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
+        const contextParts = [];
+        const sourceTabs = [];
 
-      try {
-        const res = await ocrToWriting(captureSnapshot.blob, {
-          task: "summarize",
-          summaryType,
+        if (captureSnapshot?.blob) {
+          setStatus("Running local OCR on staged capture…");
+          const ocr = await extractTextFromBlob(captureSnapshot.blob, {
+            maxChars: 3000,
+          });
+          if (ocr.text.trim()) contextParts.push(`Reference OCR:\n${ocr.text}`);
+        } else if (attachedSnapshot.length) {
+          const chunkResults = await getTabTopChunks({
+            tabIds: attachedSnapshot.map((t) => t.tabId),
+            query: typedText,
+            maxChunksPerTab: 2,
+          });
+          for (const entry of chunkResults) {
+            if (!entry.chunks?.length) continue;
+            sourceTabs.push({
+              tabId: entry.tabId,
+              title: entry.title,
+              isInactive: entry.isInactive,
+            });
+            contextParts.push(
+              `Reference "${entry.title}":\n${entry.chunks.map((c) => c.text).join("\n")}`,
+            );
+          }
+        } else if (hasActiveSelectionOverride() || scope === "tab") {
+          const src = await resolveSingleSourceText({
+            maxChars: 2500,
+            allowActiveTab: scope === "tab",
+            allowTypedFallback: false,
+            typedText,
+          });
+          if (src.text) {
+            contextParts.push(`Reference:\n${src.text}`);
+            sourceTabs.push(...src.sourceChips);
+          }
+        }
+
+        const res = await runDedicatedTask({
+          task: "write",
+          text: typedText,
+          context: contextParts.join("\n\n").slice(0, 3500),
+          tone,
           length,
+          signal,
+          onStatus: (m) => setStatus(m),
+          onChunk: (partial) => aiMsg.setMarkdown(partial),
+        });
+        if (res.kind === "notice") return res;
+        if (signal.aborted && !res.text) {
+          aiMsg.setText("Stopped.");
+        } else {
+          aiMsg.setBridged(Boolean(res.bridgedFromSv));
+          aiMsg.setMarkdown(res.text || "Empty draft returned.");
+          if (sourceTabs.length) aiMsg.setSources(sourceTabs);
+        }
+      });
+      return;
+    }
+
+    const isSum = taskMode === "summarize";
+    const taskOpts = isSum
+      ? {
+          task: "summarize",
+          summaryType: sumTypeSelect.value,
+          length: sumLengthSelect.value,
+          label: selectedLabel(sumTypeSelect),
+          lenLabel: selectedLabel(sumLengthSelect),
+        }
+      : {
+          task: "rewrite",
+          tone: rewriteToneSelect.value,
+          length: rewriteLengthSelect.value,
+          label: `Rewrite (${selectedLabel(rewriteToneSelect)})`,
+          lenLabel: selectedLabel(rewriteLengthSelect),
+        };
+
+    // Priority 1: Staged Capture OCR
+    if (captureSnapshot?.blob) {
+      if (!chatObjectUrls.includes(captureSnapshot.objectUrl)) {
+        chatObjectUrls.push(captureSnapshot.objectUrl);
+      }
+      appendMessage({
+        role: "user",
+        text: `${taskOpts.label} · Capture (OCR)${typedText ? ` — "${typedText}"` : ""}`,
+        imageUrl: captureSnapshot.objectUrl,
+      });
+      const aiMsg = appendMessage({
+        role: "ai",
+        engine: "zero-token",
+        badge: `${taskOpts.label} · 0-tok`,
+        badgeClass: cfg.badgeClass,
+        text: "Running local OCR…",
+        meta: `OCR → ${taskOpts.label} · 0 chat tokens`,
+      });
+
+      await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
+        const res = await ocrToWriting(captureSnapshot.blob, {
+          ...taskOpts,
           context: typedText,
           signal,
           onStatus: (m) => setStatus(m),
           onChunk: (partial) => aiMsg.setMarkdown(partial),
         });
-
-        if (res.kind === "notice") {
-          aiMsg.el.remove();
-          postNotice(res.text, {
-            badge: res.needsUserGesture ? "Language Pack" : "Notice",
-            retryAction: res.needsUserGesture ? retrySelf : null,
-          });
-          return;
-        }
-
+        if (res.kind === "notice") return res;
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty summary.");
+        aiMsg.setMarkdown(res.text || "Empty result.");
         aiMsg.setMeta(
-          `OCR (${res.ocr?.blockCount || 0} blocks) → ${label} (${LENGTH_LABELS[length] || length}) · 0 chat tokens`,
+          `OCR (${res.ocr?.blockCount || 0} blocks) → ${taskOpts.label} (${taskOpts.lenLabel}) · 0 chat tokens`,
         );
-      } catch (err) {
-        if (signal.aborted) {
-          aiMsg.setText("Stopped.");
-        } else {
-          aiMsg.el.classList.remove("zero-token");
-          aiMsg.el.classList.add("error");
-          aiMsg.setText(`Error: ${err?.message || String(err)}`);
-        }
-      } finally {
-        activeAbortController = null;
-        setBusy(false);
-        setStatus("");
-      }
+      });
       return;
     }
 
-    // Priority 2: Multi-tab Map-Reduce (multiple @Tabs, Group, or All Tabs)
+    // Priority 2: Multi-tab Map-Reduce (Summarize only)
     const multiTab =
-      attachedSnapshot.length > 1 ||
-      (!attachedSnapshot.length &&
-        !useSelectionOverride &&
-        (scope === "group" || scope === "all"));
+      isSum &&
+      (attachedSnapshot.length > 1 ||
+        (!attachedSnapshot.length &&
+          !hasActiveSelectionOverride() &&
+          (scope === "group" || scope === "all")));
 
     if (multiTab) {
       const targetTabs = (await resolveTabsForScope(scope)).slice(0, 10);
@@ -1548,33 +1626,26 @@ export function createChatController({
       const scopeLabel =
         attachedSnapshot.length > 1
           ? `${attachedSnapshot.length} @Tabs`
-          : scope === "group"
-            ? `Group (${activeTabState.groupTitle || "Tab Group"})`
-            : "All Open Tabs";
+          : SCOPE_LABELS[scope];
 
       appendMessage({
         role: "user",
-        text: `${label} · ${scopeLabel} (${LENGTH_LABELS[length] || length})${typedText ? ` — "${typedText}"` : ""}`,
+        text: `${taskOpts.label} · ${scopeLabel} (${taskOpts.lenLabel})${typedText ? ` — "${typedText}"` : ""}`,
       });
-
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${label} · Map-Reduce · 0-tok`,
+        badge: `${taskOpts.label} · Map-Reduce · 0-tok`,
+        badgeClass: cfg.badgeClass,
         text: `Summarizing ${targetTabs.length} tabs locally (0 chat tokens)…`,
-        meta: `Summarizer Map-Reduce (${targetTabs.length} tabs) · 0 chat tokens`,
+        meta: `Map-Reduce (${targetTabs.length} tabs) · 0 chat tokens`,
       });
 
-      activeAbortController = new AbortController();
-      const { signal } = activeAbortController;
-      setBusy(true);
-
-      try {
+      await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
         const readTabs = await readMultipleTabs(
           targetTabs.map((t) => t.id),
           { maxCharsPerTab: 8000 },
         );
-
         const sections = [];
         const sourceChips = [];
         let anyBridged = false;
@@ -1583,25 +1654,16 @@ export function createChatController({
           if (signal.aborted) break;
           const tab = readTabs[i];
           if (tab.missing || tab.restricted) continue;
-
           setStatus(
             `Summarizing tab ${i + 1}/${readTabs.length}: ${truncate(tab.title, 30)}…`,
           );
 
           let tabText = tab.text;
           let inactiveLabel = "";
-
           if (tab.isInactive) {
-            const [cached] = await getTabTopChunks({
-              tabIds: [tab.tabId],
-              query: typedText,
-              maxChunksPerTab: 3,
-              useDecisionRerank: false,
-            });
-            tabText = (cached?.chunks || []).map((c) => c.text).join("\n\n");
-            inactiveLabel = ` *(inactive · ${cached?.indexSource || "cached"}${cached?.cachedAt ? ` ${cached.cachedAt}` : ""})*`;
+            tabText = await readSingleTabText(tab.tabId, typedText, 8000);
+            inactiveLabel = " *(inactive · cached)*";
           }
-
           if (!tabText.trim()) continue;
 
           sourceChips.push({
@@ -1619,23 +1681,13 @@ export function createChatController({
             ]
               .filter(Boolean)
               .join(" | "),
-            summaryType,
-            length: readTabs.length > 3 ? "short" : length,
+            summaryType: taskOpts.summaryType,
+            length: readTabs.length > 3 ? "short" : taskOpts.length,
             signal,
             onStatus: (m) => setStatus(m),
           });
-
-          if (res.kind === "notice" && res.needsUserGesture) {
-            aiMsg.el.remove();
-            postNotice(res.text, {
-              badge: "Language Pack",
-              retryAction: retrySelf,
-            });
-            return;
-          }
-
+          if (res.kind === "notice" && res.needsUserGesture) return res;
           if (res.bridgedFromSv) anyBridged = true;
-
           if (res.text?.trim()) {
             sections.push(
               `#### ${truncate(tab.title || tab.url, 72)}${inactiveLabel}\n${res.text.trim()}`,
@@ -1654,534 +1706,64 @@ export function createChatController({
           aiMsg.setBridged(anyBridged);
           aiMsg.setSources(sourceChips);
           aiMsg.setMeta(
-            `Summarizer Map-Reduce (${sections.length} tabs) · 0 chat tokens`,
+            `Map-Reduce (${sections.length} tabs) · 0 chat tokens`,
           );
         }
-      } catch (err) {
-        if (signal.aborted) {
-          if (!aiMsg.body.textContent.trim()) aiMsg.setText("Stopped.");
-        } else {
-          aiMsg.el.classList.remove("zero-token");
-          aiMsg.el.classList.add("error");
-          aiMsg.setText(`Error: ${err?.message || String(err)}`);
-        }
-      } finally {
-        activeAbortController = null;
-        setBusy(false);
-        setStatus("");
-      }
+      });
       return;
     }
 
-    // Priority 3: Single source (@Tab(1) → Selection → Active Tab/View → Raw Typed Text)
-    let payloadText = "";
-    let steeringContext = "";
-    let sourceLabel = "";
-    const sourceChips = [];
+    // Priority 3: Single source (@Tab -> Selection -> Active Tab/View -> Typed Text)
+    const src = await resolveSingleSourceText({
+      maxChars: isSum ? 11000 : 4500,
+      allowActiveTab: isSum || scope === "tab",
+      allowTypedFallback: isSum || scope === "prompt",
+      typedText,
+    });
 
-    if (attachedSnapshot.length === 1) {
-      const target = attachedSnapshot[0];
-      sourceLabel = `@${target.title}`;
-      sourceChips.push({
-        tabId: target.tabId,
-        title: target.title,
-        isInactive: target.isInactive,
-      });
-
-      const [read] = await readMultipleTabs([target.tabId], {
-        maxCharsPerTab: 11000,
-      });
-      if (read?.isInactive) {
-        const [cached] = await getTabTopChunks({
-          tabIds: [target.tabId],
-          query: typedText,
-          maxChunksPerTab: 4,
-          useDecisionRerank: false,
-        });
-        payloadText = (cached?.chunks || []).map((c) => c.text).join("\n\n");
-      } else {
-        payloadText = read?.text || "";
-      }
-      steeringContext = typedText;
-    } else if (useSelectionOverride) {
-      const sel = await getActiveSelectionText(11000);
-      if (sel.text) {
-        payloadText = sel.text;
-        sourceLabel = "Selection";
-        steeringContext = typedText;
-        if (sel.tab?.id) {
-          sourceChips.push({
-            tabId: sel.tab.id,
-            title: truncate(sel.tab.title || sel.tab.url, 42),
-            isInactive: false,
-          });
-        }
-      }
-    }
-
-    if (!payloadText) {
-      const active = await getActiveTabInfo();
-      if (active?.id && !isRestrictedUrl(active.url)) {
-        sourceLabel = scope === "view" ? "View" : "This Tab";
-        sourceChips.push({
-          tabId: active.id,
-          title: truncate(active.title || active.url, 42),
-          isInactive: isTabInactive(active),
-        });
-        let domText = await getPageText(11000);
-        if (scope === "view" && domText.length < 200) {
-          let tempAsset = null;
-          try {
-            tempAsset = await captureActiveTabAsset();
-            const ctx = await extractCaptureContext(tempAsset, {
-              maxChars: 8000,
-              onStatus: (m) => setStatus(m),
-            });
-            if (ctx.text) {
-              domText = ctx.text;
-              sourceLabel = "View (OCR)";
-            }
-          } catch {
-            // Keep DOM text
-          } finally {
-            releaseCaptureAsset(tempAsset);
-          }
-        }
-        payloadText = domText;
-        steeringContext = [
-          active.title ? `Webpage title: ${active.title}` : "",
-          typedText,
-        ]
-          .filter(Boolean)
-          .join(" | ");
-      }
-    }
-
-    // Fallback to raw typed text if on a restricted/blank page with no external text
-    if (!payloadText.trim() && typedText) {
-      payloadText = typedText;
-      steeringContext = "";
-      sourceLabel = "Typed text";
-      sourceChips.length = 0;
-    }
-
-    if (!payloadText.trim()) {
+    if (!src.text.trim()) {
       postNotice(
-        "No readable text found on this tab. Highlight text, attach a @Tab, stage a capture, or paste text into the composer.",
+        `Highlight text, attach a @Tab, stage a capture, or type text to ${taskMode}.`,
       );
       return;
     }
 
     const noteSuffix =
-      sourceLabel !== "Typed text" && typedText ? ` — "${typedText}"` : "";
-
+      src.sourceLabel !== "Typed text" && typedText ? ` — "${typedText}"` : "";
     appendMessage({
       role: "user",
-      text: `${label} · ${sourceLabel} (${LENGTH_LABELS[length] || length})${noteSuffix}`,
+      text: `${taskOpts.label} · ${src.sourceLabel} (${taskOpts.lenLabel})${noteSuffix}`,
     });
-
     const aiMsg = appendMessage({
       role: "ai",
       engine: "zero-token",
-      badge: `${label} · 0-tok`,
-      text: "Summarizing locally (0 chat tokens)…",
-      meta: `Summarizer (${LENGTH_LABELS[length] || length}) · 0 chat tokens`,
+      badge: `${taskOpts.label} · 0-tok`,
+      badgeClass: cfg.badgeClass,
+      text: "Running locally (0 chat tokens)…",
+      meta: `${taskOpts.label} · 0 chat tokens`,
     });
 
-    activeAbortController = new AbortController();
-    const { signal } = activeAbortController;
-    setBusy(true);
-
-    try {
+    await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
       const res = await runDedicatedTask({
-        task: "summarize",
-        text: payloadText,
-        context: steeringContext,
-        summaryType,
-        length,
+        ...taskOpts,
+        text: src.text,
+        context: src.steeringContext,
         signal,
         onStatus: (m) => setStatus(m),
         onChunk: (partial) => aiMsg.setMarkdown(partial),
       });
-
-      if (res.kind === "notice") {
-        aiMsg.el.remove();
-        postNotice(res.text, {
-          badge: res.needsUserGesture ? "Language Pack" : "Notice",
-          retryAction: res.needsUserGesture ? retrySelf : null,
-        });
-        return;
-      }
-
+      if (res.kind === "notice") return res;
       if (signal.aborted && !res.text) {
         aiMsg.setText("Stopped.");
       } else {
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty summary returned.");
+        aiMsg.setMarkdown(res.text || "Empty result returned.");
       }
-
-      if (sourceChips.length) aiMsg.setSources(sourceChips);
+      if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
       aiMsg.setMeta(
-        `${label} (${LENGTH_LABELS[length] || length})${res.trimmed ? " · trimmed" : ""} · 0 chat tokens`,
+        `${taskOpts.label} (${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""} · 0 chat tokens`,
       );
-    } catch (err) {
-      if (isUserGestureError(err)) {
-        aiMsg.el.remove();
-        postNotice(err.message, {
-          badge: "Language Pack",
-          retryAction: retrySelf,
-        });
-      } else if (signal.aborted) {
-        if (!aiMsg.body.textContent.trim()) aiMsg.setText("Stopped.");
-      } else {
-        aiMsg.el.classList.remove("zero-token");
-        aiMsg.el.classList.add("error");
-        aiMsg.setText(`Error: ${err?.message || String(err)}`);
-      }
-    } finally {
-      activeAbortController = null;
-      setBusy(false);
-      setStatus("");
-    }
-  }
-
-  // ---------- Execution: 3. Write (0-Token Stateless Writer) ----------
-
-  async function runWrite(briefOverride = null) {
-    if (isBusy) return;
-    const brief = String(
-      briefOverride !== null ? briefOverride : composerInput.value,
-    ).trim();
-
-    if (!brief) {
-      setStatus("Enter a short writing prompt first.");
-      setTimeout(() => setStatus(""), 2000);
-      return;
-    }
-
-    const tone = writeToneSelect.value;
-    const length = writeLengthSelect.value;
-    const attachedSnapshot = [...attachedTabs.values()];
-    const captureSnapshot = stagedCapture;
-    const useSelectionOverride = hasActiveSelectionOverride();
-
-    const retrySelf = createTranslatorRetry(() => runWrite(brief));
-
-    appendMessage({
-      role: "user",
-      text: `Write (${tone} · ${length}): ${brief}`,
     });
-
-    const aiMsg = appendMessage({
-      role: "ai",
-      engine: "zero-token",
-      badge: "Write · 0-tok",
-      text: "Drafting locally (0 chat tokens)…",
-      meta: `Writer (${tone}, ${length}) · 0 chat tokens`,
-    });
-
-    activeAbortController = new AbortController();
-    const { signal } = activeAbortController;
-    setBusy(true);
-
-    try {
-      const contextParts = [];
-      const sourceTabs = [];
-
-      if (captureSnapshot?.blob) {
-        setStatus("Running local OCR on staged capture for reference…");
-        const ocr = await extractTextFromBlob(captureSnapshot.blob, {
-          maxChars: 3000,
-        });
-        if (ocr.text.trim()) {
-          contextParts.push(`Reference OCR text:\n${ocr.text}`);
-        }
-      } else if (attachedSnapshot.length) {
-        const chunkResults = await getTabTopChunks({
-          tabIds: attachedSnapshot.map((t) => t.tabId),
-          query: brief,
-          maxChunksPerTab: 2,
-          useDecisionRerank: false,
-        });
-        for (const entry of chunkResults) {
-          if (entry.chunks?.length) {
-            sourceTabs.push({
-              tabId: entry.tabId,
-              title: entry.title,
-              isInactive: entry.isInactive,
-            });
-            contextParts.push(
-              `Reference tab "${entry.title}":\n${entry.chunks.map((c) => c.text).join("\n")}`,
-            );
-          }
-        }
-      } else if (useSelectionOverride) {
-        const sel = await getActiveSelectionText(2500);
-        if (sel.text) {
-          contextParts.push(`Highlighted reference:\n${sel.text}`);
-          if (sel.tab?.id) {
-            sourceTabs.push({
-              tabId: sel.tab.id,
-              title: truncate(sel.tab.title || sel.tab.url, 42),
-              isInactive: false,
-            });
-          }
-        }
-      }
-
-      const res = await runDedicatedTask({
-        task: "write",
-        text: brief,
-        context: contextParts.join("\n\n").slice(0, 3500),
-        tone,
-        length,
-        signal,
-        onStatus: (m) => setStatus(m),
-        onChunk: (partial) => aiMsg.setMarkdown(partial),
-      });
-
-      if (res.kind === "notice") {
-        aiMsg.el.remove();
-        postNotice(res.text, {
-          badge: res.needsUserGesture ? "Language Pack" : "Notice",
-          retryAction: res.needsUserGesture ? retrySelf : null,
-        });
-        return;
-      }
-
-      if (signal.aborted && !res.text) {
-        aiMsg.setText("Stopped.");
-      } else {
-        aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty draft returned.");
-        if (sourceTabs.length) aiMsg.setSources(sourceTabs);
-      }
-    } catch (err) {
-      if (isUserGestureError(err)) {
-        aiMsg.el.remove();
-        postNotice(err.message, {
-          badge: "Language Pack",
-          retryAction: retrySelf,
-        });
-      } else if (signal.aborted) {
-        aiMsg.setText("Stopped.");
-      } else {
-        aiMsg.el.classList.remove("zero-token");
-        aiMsg.el.classList.add("error");
-        aiMsg.setText(`Error: ${err?.message || String(err)}`);
-      }
-    } finally {
-      activeAbortController = null;
-      setBusy(false);
-      setStatus("");
-    }
-  }
-
-  // ---------- Execution: 4. Rewrite (0-Token Stateless Rewriter) ----------
-
-  async function runRewrite() {
-    if (isBusy) return;
-
-    const tone = rewriteToneSelect.value;
-    const length = rewriteLengthSelect.value;
-    const typedText = composerInput.value.trim();
-    const attachedSnapshot = [...attachedTabs.values()];
-    const captureSnapshot = stagedCapture;
-    const useSelectionOverride = hasActiveSelectionOverride();
-
-    const retrySelf = createTranslatorRetry(() => runRewrite());
-
-    // Priority 1: Staged Capture (OCR → Rewrite)
-    if (captureSnapshot?.blob) {
-      appendMessage({
-        role: "user",
-        text: `Rewrite · Capture (OCR) (${REWRITE_TONE_LABELS[tone]} · ${LENGTH_LABELS[length]})${typedText ? ` — "${typedText}"` : ""}`,
-        imageUrl: captureSnapshot.objectUrl,
-      });
-      if (!chatObjectUrls.includes(captureSnapshot.objectUrl)) {
-        chatObjectUrls.push(captureSnapshot.objectUrl);
-      }
-
-      const aiMsg = appendMessage({
-        role: "ai",
-        engine: "zero-token",
-        badge: "Rewrite · 0-tok",
-        text: "Running local OCR & rewriting…",
-        meta: `OCR → Rewrite · 0 chat tokens`,
-      });
-
-      activeAbortController = new AbortController();
-      const { signal } = activeAbortController;
-      setBusy(true);
-
-      try {
-        const res = await ocrToWriting(captureSnapshot.blob, {
-          task: "rewrite",
-          tone,
-          length,
-          context: typedText,
-          signal,
-          onStatus: (m) => setStatus(m),
-          onChunk: (partial) => aiMsg.setMarkdown(partial),
-        });
-
-        if (res.kind === "notice") {
-          aiMsg.el.remove();
-          postNotice(res.text, {
-            badge: res.needsUserGesture ? "Language Pack" : "Notice",
-            retryAction: res.needsUserGesture ? retrySelf : null,
-          });
-          return;
-        }
-
-        aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty result.");
-        aiMsg.setMeta(
-          `OCR (${res.ocr?.blockCount || 0} blocks) → Rewrite (${REWRITE_TONE_LABELS[tone]} · ${LENGTH_LABELS[length]}) · 0 chat tokens`,
-        );
-      } catch (err) {
-        if (signal.aborted) {
-          aiMsg.setText("Stopped.");
-        } else {
-          aiMsg.el.classList.remove("zero-token");
-          aiMsg.el.classList.add("error");
-          aiMsg.setText(`Error: ${err?.message || String(err)}`);
-        }
-      } finally {
-        activeAbortController = null;
-        setBusy(false);
-        setStatus("");
-      }
-      return;
-    }
-
-    // Priority 2/3/4: @Tab → Selection → Textarea
-    let payloadText = "";
-    let steeringContext = "";
-    let sourceLabel = "";
-    const sourceChips = [];
-
-    if (attachedSnapshot.length) {
-      const target = attachedSnapshot[0];
-      sourceLabel = `@${target.title}`;
-      sourceChips.push({
-        tabId: target.tabId,
-        title: target.title,
-        isInactive: target.isInactive,
-      });
-
-      const [read] = await readMultipleTabs([target.tabId], {
-        maxCharsPerTab: 4500,
-      });
-      if (read?.isInactive) {
-        const [cached] = await getTabTopChunks({
-          tabIds: [target.tabId],
-          query: typedText,
-          maxChunksPerTab: 3,
-          useDecisionRerank: false,
-        });
-        payloadText = (cached?.chunks || []).map((c) => c.text).join("\n\n");
-      } else {
-        payloadText = read?.text || "";
-      }
-      steeringContext = typedText;
-    } else if (useSelectionOverride) {
-      const sel = await getActiveSelectionText(4500);
-      if (sel.text) {
-        payloadText = sel.text;
-        sourceLabel = "Selection";
-        steeringContext = typedText;
-        if (sel.tab?.id) {
-          sourceChips.push({
-            tabId: sel.tab.id,
-            title: truncate(sel.tab.title || sel.tab.url, 42),
-            isInactive: false,
-          });
-        }
-      }
-    } else if (typedText) {
-      payloadText = typedText;
-      sourceLabel = "Typed text";
-    }
-
-    if (!payloadText.trim()) {
-      postNotice(
-        "Highlight text on the page, attach a @Tab, stage a capture, or paste text into the composer to rewrite.",
-      );
-      return;
-    }
-
-    const noteSuffix =
-      sourceLabel !== "Typed text" && typedText ? ` — "${typedText}"` : "";
-
-    appendMessage({
-      role: "user",
-      text: `Rewrite · ${sourceLabel} (${REWRITE_TONE_LABELS[tone]} · ${LENGTH_LABELS[length]})${noteSuffix}`,
-    });
-
-    const aiMsg = appendMessage({
-      role: "ai",
-      engine: "zero-token",
-      badge: "Rewrite · 0-tok",
-      text: "Rewriting locally (0 chat tokens)…",
-      meta: `Rewriter (${REWRITE_TONE_LABELS[tone]} · ${LENGTH_LABELS[length]}) · 0 chat tokens`,
-    });
-
-    activeAbortController = new AbortController();
-    const { signal } = activeAbortController;
-    setBusy(true);
-
-    try {
-      const res = await runDedicatedTask({
-        task: "rewrite",
-        text: payloadText,
-        context: steeringContext,
-        tone,
-        length,
-        signal,
-        onStatus: (m) => setStatus(m),
-        onChunk: (partial) => aiMsg.setMarkdown(partial),
-      });
-
-      if (res.kind === "notice") {
-        aiMsg.el.remove();
-        postNotice(res.text, {
-          badge: res.needsUserGesture ? "Language Pack" : "Notice",
-          retryAction: res.needsUserGesture ? retrySelf : null,
-        });
-        return;
-      }
-
-      if (signal.aborted && !res.text) {
-        aiMsg.setText("Stopped.");
-      } else {
-        aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty rewrite returned.");
-      }
-
-      if (sourceChips.length) aiMsg.setSources(sourceChips);
-      aiMsg.setMeta(
-        `Rewrite (${REWRITE_TONE_LABELS[tone]} · ${LENGTH_LABELS[length]})${res.trimmed ? " · trimmed" : ""} · 0 chat tokens`,
-      );
-    } catch (err) {
-      if (isUserGestureError(err)) {
-        aiMsg.el.remove();
-        postNotice(err.message, {
-          badge: "Language Pack",
-          retryAction: retrySelf,
-        });
-      } else if (signal.aborted) {
-        if (!aiMsg.body.textContent.trim()) aiMsg.setText("Stopped.");
-      } else {
-        aiMsg.el.classList.remove("zero-token");
-        aiMsg.el.classList.add("error");
-        aiMsg.setText(`Error: ${err?.message || String(err)}`);
-      }
-    } finally {
-      activeAbortController = null;
-      setBusy(false);
-      setStatus("");
-    }
   }
 
   // ---------- Submit Dispatcher ----------
@@ -2194,24 +1776,15 @@ export function createChatController({
     if (isBusy) return;
 
     closeMentionPopover();
-    closeCaptureMenu();
+    closeContextMenu();
 
-    if (mode === "summarize") {
-      await runSummarize();
-      return;
-    }
-    if (mode === "write") {
-      await runWrite();
-      return;
-    }
-    if (mode === "rewrite") {
-      await runRewrite();
+    if (mode !== "chat") {
+      await runWritingTask(mode);
       return;
     }
 
     const text = composerInput.value.trim();
     if (!text) return;
-
     composerInput.value = "";
     autoResizeInput();
 
@@ -2224,36 +1797,57 @@ export function createChatController({
       await runGemmaChat(text, asset);
       return;
     }
-
     await runGemmaChat(text, null);
   }
 
   // ---------- Event Wiring ----------
 
+  function switchMode(nextMode, { toggleIfActive = false } = {}) {
+    if (isBusy || !MODE_CONFIG[nextMode]) return;
+    if (nextMode === mode) {
+      if (toggleIfActive) {
+        modeOptionsOpen = !modeOptionsOpen;
+        updateComposerUI();
+      }
+      return;
+    }
+    mode = nextMode;
+    modeOptionsOpen = false;
+    guardedTransition(() => updateComposerUI());
+  }
+
   for (const btn of modeTabBtns) {
     btn.onclick = () => {
-      if (isBusy || btn.dataset.mode === mode) return;
-      mode = btn.dataset.mode;
-      guardedTransition(() => {
-        updateComposerUI();
-      });
+      switchMode(btn.dataset.mode, { toggleIfActive: true });
       composerInput.focus();
     };
   }
 
-  // Empty-state Quick-Start Capability Cards
+  document.querySelector(".mode-tabs")?.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const idx = modeTabBtns.indexOf(document.activeElement);
+    if (idx === -1) return;
+    e.preventDefault();
+    const nextIdx =
+      (idx + (e.key === "ArrowRight" ? 1 : -1) + modeTabBtns.length) %
+      modeTabBtns.length;
+    const nextBtn = modeTabBtns[nextIdx];
+    nextBtn.focus();
+    switchMode(nextBtn.dataset.mode);
+  });
+
   for (const card of document.querySelectorAll("[data-quick-action]")) {
     card.addEventListener("click", () => {
       if (isBusy) return;
       const action = card.dataset.quickAction;
       if (action === "summarize-tab") {
         mode = "summarize";
-        scopeSelect.value = "tab";
+        scope = "tab";
         updateComposerUI();
-        runSummarize();
+        runWritingTask("summarize");
       } else if (action === "ask-view") {
         mode = "chat";
-        scopeSelect.value = "view";
+        scope = "view";
         updateComposerUI();
         composerInput.focus();
       } else if (action === "scan-tabs") {
@@ -2264,62 +1858,135 @@ export function createChatController({
 
   toolsToggleBtn.onclick = () => {
     if (isBusy) return;
-    const next = !llm.getSessionInfo().agentEnabled;
-    llm.setAgentEnabled(next);
+    llm.setAgentEnabled(!llm.getSessionInfo().agentEnabled);
     syncChatTogglesUI();
     onQuotaChange?.(llm.getQuota(), llm.getSessionInfo());
   };
 
   greedyToggleBtn.onclick = () => {
     if (isBusy) return;
-    const next = !llm.getSessionInfo().mtpEnabled;
-    llm.setMtpEnabled(next);
+    llm.setMtpEnabled(!llm.getSessionInfo().mtpEnabled);
     syncChatTogglesUI();
     onQuotaChange?.(llm.getQuota(), llm.getSessionInfo());
   };
 
-  sourcePillClearBtn.onclick = () => {
-    if (isBusy || typeof clearSourceAction !== "function") return;
-    clearSourceAction();
+  contextClearBtn.onclick = () => {
+    if (!isBusy && typeof clearSourceAction === "function") clearSourceAction();
   };
 
-  scopeSelect.onchange = () => updateComposerUI();
+  contextMenuPopover.addEventListener("toggle", (e) => {
+    contextTrigger.setAttribute("aria-expanded", String(e.newState === "open"));
+  });
+
+  contextMenuPopover.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || isBusy) return;
+
+    const nextScope = btn.dataset.contextScope;
+    if (nextScope) {
+      scope = nextScope;
+      closeContextMenu();
+      updateComposerUI();
+      return;
+    }
+
+    const action = btn.dataset.contextAction;
+    closeContextMenu();
+    if (action === "attach-tab") {
+      const val = composerInput.value;
+      const prefix = val && !/\s$/.test(val) ? " @" : "@";
+      composerInput.value = `${val}${prefix}`;
+      composerInput.focus();
+      autoResizeInput();
+      updateMentionPopover();
+      return;
+    }
+    if (action === "capture-tab" || action === "capture-window") {
+      setBusy(true);
+      try {
+        const asset =
+          action === "capture-tab"
+            ? await captureActiveTabAsset()
+            : await captureDisplayWindowAsset();
+        stageCapture(asset);
+      } catch (err) {
+        if (err?.name !== "NotAllowedError") {
+          postNotice(`Capture failed: ${err.message}`);
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (action === "capture-pane") {
+      setBusy(true);
+      captureAbortBtn.disabled = false;
+      captureAbortBtn.textContent = "Stop";
+      captureAbortBtn.classList.remove("hidden");
+      syncStatusRow();
+      try {
+        const asset = await captureFullPageAsset({
+          onStatus: (m) => setStatus(m),
+          onCancelHandle: (fn) => {
+            activePickerCancel = fn;
+          },
+          onController: (ctrl) => {
+            activeStitchController = ctrl;
+          },
+        });
+        if (asset) stageCapture(asset);
+      } catch (err) {
+        postNotice(`Select Pane capture failed: ${err.message}`);
+      } finally {
+        activePickerCancel = null;
+        activeStitchController = null;
+        captureAbortBtn.classList.add("hidden");
+        setBusy(false);
+        setStatus("");
+      }
+    }
+  });
+
+  captureAbortBtn.onclick = () => {
+    if (activePickerCancel) {
+      activePickerCancel();
+    } else if (activeStitchController) {
+      captureAbortBtn.disabled = true;
+      captureAbortBtn.textContent = "Stopping…";
+      activeStitchController.requestStop();
+    }
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activePickerCancel) {
+      e.preventDefault();
+      activePickerCancel();
+    }
+  });
 
   composerInput.addEventListener("input", () => {
     autoResizeInput();
     updateMentionPopover();
-    if (mode === "rewrite") {
-      updateComposerUI();
-    }
+    if (mode === "rewrite") updateComposerUI();
   });
 
   composerInput.addEventListener("keydown", (e) => {
     if (mentionState.open) {
-      if (e.key === "ArrowDown") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         if (mentionState.items.length) {
+          const delta = e.key === "ArrowDown" ? 1 : -1;
           mentionState.selectedIndex =
-            (mentionState.selectedIndex + 1) % mentionState.items.length;
-          renderMentionList(mentionHeader.textContent);
-        }
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        if (mentionState.items.length) {
-          mentionState.selectedIndex =
-            (mentionState.selectedIndex - 1 + mentionState.items.length) %
+            (mentionState.selectedIndex + delta + mentionState.items.length) %
             mentionState.items.length;
           renderMentionList(mentionHeader.textContent);
         }
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") {
-        if (mentionState.items.length) {
-          e.preventDefault();
-          selectMentionItem(mentionState.selectedIndex);
-          return;
-        }
+      if ((e.key === "Enter" || e.key === "Tab") && mentionState.items.length) {
+        e.preventDefault();
+        selectMentionItem(mentionState.selectedIndex);
+        return;
       }
       if (e.key === "Escape") {
         e.preventDefault();
@@ -2335,30 +2002,17 @@ export function createChatController({
     }
   });
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && activePickerCancel) {
-      e.preventDefault();
-      activePickerCancel();
-    }
-  });
-
   document.addEventListener("paste", async (e) => {
     if (isBusy) return;
-    const items = e.clipboardData?.items;
-    if (!items) return;
-
-    const imageItem = Array.from(items).find((item) =>
+    const imageItem = Array.from(e.clipboardData?.items || []).find((item) =>
       item.type.startsWith("image/"),
     );
-    if (!imageItem) return;
-
-    e.preventDefault();
-    const file = imageItem.getAsFile();
+    const file = imageItem?.getAsFile();
     if (!file) return;
 
+    e.preventDefault();
     try {
-      const asset = await assetFromPastedImage(file);
-      stageCapture(asset);
+      stageCapture(await assetFromPastedImage(file));
       composerInput.focus();
     } catch (err) {
       postNotice(`Clipboard image paste failed: ${err.message}`);
@@ -2366,11 +2020,6 @@ export function createChatController({
   });
 
   runBtn.onclick = () => submitComposer();
-
-  // Capture Menu (Native Popover API handles open/close/light-dismiss)
-  captureMenuPopover.addEventListener("toggle", (e) => {
-    captureMenuBtn.setAttribute("aria-expanded", String(e.newState === "open"));
-  });
 
   document.addEventListener("click", (e) => {
     if (
@@ -2382,53 +2031,13 @@ export function createChatController({
     }
   });
 
-  captureSeeTabBtn.onclick = async () => {
-    closeCaptureMenu();
-    if (isBusy) return;
-    setBusy(true);
-    try {
-      const asset = await captureActiveTabAsset();
-      stageCapture(asset);
-    } catch (err) {
-      postNotice(`Tab screenshot failed: ${err.message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  captureWindowBtn.onclick = async () => {
-    closeCaptureMenu();
-    if (isBusy) return;
-    setBusy(true);
-    try {
-      const asset = await captureDisplayWindowAsset();
-      stageCapture(asset);
-    } catch (err) {
-      if (err?.name !== "NotAllowedError") {
-        postNotice(`Window capture failed: ${err.message}`);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  captureAbortBtn.onclick = () => {
-    if (activePickerCancel) {
-      activePickerCancel();
-    } else if (activeStitchController) {
-      captureAbortBtn.disabled = true;
-      captureAbortBtn.textContent = "Stopping…";
-      activeStitchController.requestStop();
-    }
-  };
-
-  // Staged Capture Tray Actions
   captureThumbBtn.onclick = () => {
     if (stagedCapture?.objectUrl) {
+      const resInfo = classifyCaptureResolution(stagedCapture);
       lightbox.open({
         url: stagedCapture.objectUrl,
-        title: captureTitle.textContent || "Staged Capture",
-        badge: captureSourceBadge.textContent || "",
+        title: `${stagedCapture.label || "Capture"} · ${stagedCapture.width}×${stagedCapture.height}px`,
+        badge: resInfo.label,
       });
     }
   };
@@ -2440,81 +2049,43 @@ export function createChatController({
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const link = document.createElement("a");
     link.href = stagedCapture.objectUrl;
-    link.download = `gemma-${stagedCapture.source}-${stamp}.png`;
+    link.download = `varde-${stagedCapture.source}-${stamp}.png`;
     link.click();
   };
 
-  captureCopyImgBtn.onclick = async () => {
-    if (!stagedCapture?.blob || captureCopyImgBtn.disabled) return;
-    captureCopyImgBtn.disabled = true;
+  async function runCaptureCopy(btn, idleLabel, fn) {
+    if (!stagedCapture?.blob || btn.disabled) return;
+    btn.disabled = true;
     try {
+      btn.textContent = await fn();
+    } catch {
+      btn.textContent = "Failed";
+    } finally {
+      setTimeout(() => {
+        btn.textContent = idleLabel;
+        btn.disabled = false;
+      }, 1500);
+    }
+  }
+
+  captureCopyImgBtn.onclick = () =>
+    runCaptureCopy(captureCopyImgBtn, "Copy Img", async () => {
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": stagedCapture.blob }),
       ]);
-      captureCopyImgBtn.textContent = "Copied ✓";
-    } catch (err) {
-      console.error("[Copy Img]", err);
-      captureCopyImgBtn.textContent = "Failed";
-    } finally {
-      setTimeout(() => {
-        captureCopyImgBtn.textContent = "Copy Img";
-        captureCopyImgBtn.disabled = false;
-      }, 1500);
-    }
-  };
+      return "Copied ✓";
+    });
 
-  captureCopyOcrBtn.onclick = async () => {
-    if (!stagedCapture?.blob || captureCopyOcrBtn.disabled) return;
-    captureCopyOcrBtn.disabled = true;
-    captureCopyOcrBtn.textContent = "Reading…";
-    try {
+  captureCopyOcrBtn.onclick = () =>
+    runCaptureCopy(captureCopyOcrBtn, "Copy OCR", async () => {
+      captureCopyOcrBtn.textContent = "Reading…";
       const { text } = await extractTextFromBlob(stagedCapture.blob, {
         maxChars: 20000,
       });
-      if (!text) {
-        captureCopyOcrBtn.textContent = "No text";
-      } else {
-        await navigator.clipboard.writeText(text);
-        captureCopyOcrBtn.textContent = `Copied (${text.length}c)`;
-      }
-    } catch (err) {
-      console.error("[Copy OCR]", err);
-      captureCopyOcrBtn.textContent = "OCR failed";
-    } finally {
-      setTimeout(() => {
-        captureCopyOcrBtn.textContent = "Copy OCR";
-        captureCopyOcrBtn.disabled = false;
-      }, 1600);
-    }
-  };
-
-  captureSummarizeBtn.onclick = () => {
-    if (!stagedCapture || isBusy) return;
-    mode = "summarize";
-    updateComposerUI();
-    composerInput.focus();
-  };
-
-  captureAskBtn.onclick = async () => {
-    if (!stagedCapture || isBusy) return;
-    mode = "chat";
-    updateComposerUI();
-
-    const prompt =
-      composerInput.value.trim() ||
-      "Describe what you see in this capture and highlight the key information.";
-    composerInput.value = "";
-    autoResizeInput();
-
-    const asset = stagedCapture;
-    if (!chatObjectUrls.includes(asset.objectUrl)) {
-      chatObjectUrls.push(asset.objectUrl);
-    }
-    releaseStagedCapture(asset.objectUrl);
-    await runGemmaChat(prompt, asset);
-  };
-
-  // ---------- Public API for panel.js & drawers.js ----------
+      if (!text) return "No text";
+      await navigator.clipboard.writeText(text);
+      return `Copied (${text.length}c)`;
+    });
 
   function clearAll() {
     activeAbortController?.abort();
@@ -2525,15 +2096,14 @@ export function createChatController({
     renderAttachedChips();
     dismissedSelectionSig = "";
     closeMentionPopover();
-    closeCaptureMenu();
+    closeContextMenu();
 
     while (chatObjectUrls.length) {
       URL.revokeObjectURL(chatObjectUrls.pop());
     }
 
     guardedTransition(() => {
-      chatFeed.replaceChildren();
-      chatFeed.appendChild(emptyState);
+      chatFeed.replaceChildren(emptyState);
       emptyState.classList.remove("hidden");
       setStatus("");
       updateComposerUI();
@@ -2556,6 +2126,7 @@ export function createChatController({
     setStatus,
     postNotice,
     postZeroTokenCard,
+    askConfirmationInFeed,
     refreshActiveTabContext,
     applyLiveSelection,
     clearAll,

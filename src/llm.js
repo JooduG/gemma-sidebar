@@ -656,6 +656,7 @@ export function createLlmController({
           quota: getQuota(),
         };
       }
+      destroySessionOnly();
       throw await maybeWrapCrashBreaker(err);
     }
   }
