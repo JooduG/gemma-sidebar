@@ -148,6 +148,13 @@ export function formatTokenCount(count = 0) {
   return String(Math.round(numeric));
 }
 
+// Display-only prettifier for embedding-space ids ("embeddinggemma-300m" ->
+// "embedding gemma-300m"). The raw value is API-facing (passed to
+// SemanticEmbedder.create and echoed back by it), so never prettify in place.
+export function formatEmbeddingSpace(space = "") {
+  return String(space || "").replace(/^embedding(?=gemma)/i, (m) => `${m} `);
+}
+
 export function normalizeIds(rawIds) {
   if (typeof rawIds === "number") {
     return Number.isInteger(rawIds) ? [rawIds] : [];

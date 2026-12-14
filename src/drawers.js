@@ -2,6 +2,7 @@
 // and Clean-Slate Native <dialog> Workspace Sheet (Tabs + Page Tools).
 
 import {
+  formatEmbeddingSpace,
   formatTokenCount,
   isRestrictedUrl,
   LLM_CONTEXT_QUOTA_DEFAULT,
@@ -97,7 +98,7 @@ export function createControlsDrawer({ llm, chat }) {
       (t) => t.url && !isRestrictedUrl(t.url),
     ).length;
     tabsIndexBadge.textContent = `${count}/${validOpenCount} indexed`;
-    tabsStatsLine.textContent = `Cache (${embeddingSpace}) · ${count} of ${validOpenCount} open tabs.`;
+    tabsStatsLine.textContent = `Cache (${formatEmbeddingSpace(embeddingSpace)}) · ${count} of ${validOpenCount} open tabs.`;
   }
 
   async function syncTabsAndWebMcp({ currentWindowOnly = false } = {}) {
@@ -151,7 +152,7 @@ export function createControlsDrawer({ llm, chat }) {
         closeSheet();
         chat.postZeroTokenCard({
           badge: "Tabs · Synced",
-          markdown: `**Open tabs & WebMCP synced** (\`${res.embeddingSpace}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
+          markdown: `**Open tabs & WebMCP synced** (\`${formatEmbeddingSpace(res.embeddingSpace)}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
         });
       },
     );

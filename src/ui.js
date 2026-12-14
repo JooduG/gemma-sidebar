@@ -53,6 +53,7 @@ export function guardedTransition(mutateFn) {
     transitionInFlight ||
     typeof document === "undefined" ||
     typeof document.startViewTransition !== "function" ||
+    document.visibilityState === "hidden" ||
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
   ) {
     mutateFn();
@@ -64,9 +65,11 @@ export function guardedTransition(mutateFn) {
     const vt = document.startViewTransition(() => {
       mutateFn();
     });
-    vt.finished.finally(() => {
-      transitionInFlight = false;
-    });
+    vt.finished
+      .catch(() => {})
+      .finally(() => {
+        transitionInFlight = false;
+      });
   } catch {
     transitionInFlight = false;
     mutateFn();
