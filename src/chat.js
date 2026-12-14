@@ -35,7 +35,12 @@ import {
   isTabInactive,
   readMultipleTabs,
 } from "./tabs.js";
-import { createIcon, createLightbox, guardedTransition } from "./ui.js";
+import {
+  comboify,
+  createIcon,
+  createLightbox,
+  guardedTransition,
+} from "./ui.js";
 import { ocrToWriting, runDedicatedTask } from "./writing.js";
 
 const SCOPE_LABELS = Object.freeze({
@@ -174,6 +179,17 @@ export function createChatController({
   const writeLengthSelect = document.getElementById("writeLengthSelect");
   const rewriteToneSelect = document.getElementById("rewriteToneSelect");
   const rewriteLengthSelect = document.getElementById("rewriteLengthSelect");
+
+  for (const select of [
+    sumTypeSelect,
+    sumLengthSelect,
+    writeToneSelect,
+    writeLengthSelect,
+    rewriteToneSelect,
+    rewriteLengthSelect,
+  ]) {
+    comboify(select);
+  }
 
   const attachedChipsEl = document.getElementById("attachedChips");
   const composerInput = document.getElementById("composerInput");
@@ -1277,8 +1293,8 @@ export function createChatController({
     }
     mode = nextMode;
     modeOptionsOpen = false;
-    if (contextMenuPopover.matches(":popover-open")) {
-      contextMenuPopover.hidePopover();
+    for (const pop of document.querySelectorAll(":popover-open")) {
+      pop.hidePopover();
     }
     guardedTransition(() => updateComposerUI());
   }

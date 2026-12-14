@@ -76,6 +76,76 @@ export function guardedTransition(mutateFn) {
   }
 }
 
+// ---------- Custom Combo (button + popover replacing native <select>) ----------
+
+// Converts a <select> into the same button + anchored-popover component as
+// the context trigger, so every dropdown matches on all Chromes. The hidden
+// <select> stays the value store (reads like .value and selectedIndex keep
+// working); its <optgroup> label becomes the popover header, visible only
+// while open.
+export function comboify(select) {
+  if (!select || select.dataset.comboified) return null;
+  select.dataset.comboified = "true";
+  const doc = select.ownerDocument;
+
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.className = "dock-ctl ui-input combo-btn truncate";
+  const labelText = select.getAttribute("aria-label");
+  if (labelText) btn.setAttribute("aria-label", labelText);
+  btn.setAttribute("popovertarget", `${select.id}-popover`);
+  btn.setAttribute("aria-expanded", "false");
+  const label = doc.createElement("span");
+  label.className = "truncate";
+  btn.appendChild(label);
+  select.after(btn);
+
+  const pop = doc.createElement("div");
+  pop.id = `${select.id}-popover`;
+  pop.setAttribute("popover", "auto");
+  pop.className = "context-popover ui-panel stack";
+  if (labelText) pop.setAttribute("aria-label", labelText);
+  const group = doc.createElement("div");
+  group.className = "stack";
+  const head = doc.createElement("div");
+  head.className = "eyebrow";
+  head.textContent =
+    select.querySelector("optgroup")?.getAttribute("label") || labelText || "";
+  group.appendChild(head);
+  for (const opt of select.options) {
+    const item = doc.createElement("button");
+    item.type = "button";
+    item.className = "ui-panel bar popover-item";
+    item.textContent = opt.text;
+    item.dataset.value = opt.value;
+    item.addEventListener("click", () => {
+      select.value = opt.value;
+      sync();
+      pop.hidePopover();
+    });
+    group.appendChild(item);
+  }
+  pop.appendChild(group);
+  btn.after(pop);
+
+  function sync() {
+    label.textContent =
+      select.options[select.selectedIndex]?.text || select.value;
+    for (const item of group.querySelectorAll("[data-value]")) {
+      item.setAttribute(
+        "aria-pressed",
+        String(item.dataset.value === select.value),
+      );
+    }
+  }
+  pop.addEventListener("toggle", (e) => {
+    btn.setAttribute("aria-expanded", String(e.newState === "open"));
+  });
+  select.hidden = true;
+  sync();
+  return { button: btn, popover: pop, sync };
+}
+
 // ---------- Native <dialog closedby="any"> Capture Lightbox ----------
 
 function openUrlInTab(url) {

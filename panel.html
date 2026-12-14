@@ -234,31 +234,26 @@
       <!-- Mode-Options Roll-Out Drawer (same width as console pill, toggled on active tab click) -->
       <div id="modeOptionsDrawer" class="mode-options-drawer ui-panel" hidden>
         <div class="cluster context-slot">
-          <div class="stack opt-slot">
-            <span class="opt-legend">Context</span>
-            <div class="cluster opt-ctl-row">
-              <button
-                id="contextTrigger"
-                type="button"
-                class="dock-ctl ui-input context-trigger truncate"
-                popovertarget="contextMenuPopover"
-                aria-expanded="false"
-                title="Choose context scope, capture screen, or attach tab"
-              >
-                <span id="contextTriggerLabel" class="truncate">This Tab</span>
-              </button>
-              <button
-                id="contextClearBtn"
-                type="button"
-                class="ui-button btn-icon context-clear is-mode"
-                hidden
-                title="Clear context override"
-                aria-label="Clear context override"
-              >
-                ×
-              </button>
-            </div>
-          </div>
+          <button
+            id="contextTrigger"
+            type="button"
+            class="dock-ctl ui-input context-trigger truncate"
+            popovertarget="contextMenuPopover"
+            aria-expanded="false"
+            title="Choose context scope, capture screen, or attach tab"
+          >
+            <span id="contextTriggerLabel" class="truncate">This Tab</span>
+          </button>
+          <button
+            id="contextClearBtn"
+            type="button"
+            class="ui-button btn-icon context-clear is-mode"
+            hidden
+            title="Clear context override"
+            aria-label="Clear context override"
+          >
+            ×
+          </button>
 
           <div
             id="contextMenuPopover"
@@ -361,85 +356,79 @@
         </div>
 
         <div id="summarizeControls" class="slot-pair" hidden>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Format</span>
-            <select
-              id="sumTypeSelect"
-              class="dock-ctl ui-input"
-              aria-label="Summary format"
-            >
+          <select
+            id="sumTypeSelect"
+            class="dock-ctl ui-input"
+            aria-label="Summary format"
+          >
+            <optgroup label="Format">
               <option value="key-points" selected>Key Points</option>
               <option value="tldr">TL;DR</option>
               <option value="headline">Headline</option>
               <option value="teaser">Teaser</option>
-            </select>
-          </div>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Length</span>
-            <select
-              id="sumLengthSelect"
-              class="dock-ctl ui-input"
-              aria-label="Summary length"
-            >
+            </optgroup>
+          </select>
+          <select
+            id="sumLengthSelect"
+            class="dock-ctl ui-input"
+            aria-label="Summary length"
+          >
+            <optgroup label="Length">
               <option value="short">Short</option>
               <option value="medium" selected>Medium</option>
               <option value="long">Long</option>
-            </select>
-          </div>
+            </optgroup>
+          </select>
         </div>
 
         <div id="writeControls" class="slot-pair" hidden>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Tone</span>
-            <select
-              id="writeToneSelect"
-              class="dock-ctl ui-input"
-              aria-label="Writer tone"
-            >
+          <select
+            id="writeToneSelect"
+            class="dock-ctl ui-input"
+            aria-label="Writer tone"
+          >
+            <optgroup label="Tone">
               <option value="formal">Formal</option>
               <option value="neutral" selected>Neutral</option>
               <option value="casual">Casual</option>
-            </select>
-          </div>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Length</span>
-            <select
-              id="writeLengthSelect"
-              class="dock-ctl ui-input"
-              aria-label="Writer length"
-            >
+            </optgroup>
+          </select>
+          <select
+            id="writeLengthSelect"
+            class="dock-ctl ui-input"
+            aria-label="Writer length"
+          >
+            <optgroup label="Length">
               <option value="short">Short</option>
               <option value="medium" selected>Medium</option>
               <option value="long">Long</option>
-            </select>
-          </div>
+            </optgroup>
+          </select>
         </div>
 
         <div id="rewriteControls" class="slot-pair" hidden>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Tone</span>
-            <select
-              id="rewriteToneSelect"
-              class="dock-ctl ui-input"
-              aria-label="Rewriter tone"
-            >
+          <select
+            id="rewriteToneSelect"
+            class="dock-ctl ui-input"
+            aria-label="Rewriter tone"
+          >
+            <optgroup label="Tone">
               <option value="more-formal">More formal</option>
               <option value="as-is" selected>Same tone</option>
               <option value="more-casual">More casual</option>
-            </select>
-          </div>
-          <div class="stack opt-slot">
-            <span class="opt-legend">Length</span>
-            <select
-              id="rewriteLengthSelect"
-              class="dock-ctl ui-input"
-              aria-label="Rewriter length"
-            >
+            </optgroup>
+          </select>
+          <select
+            id="rewriteLengthSelect"
+            class="dock-ctl ui-input"
+            aria-label="Rewriter length"
+          >
+            <optgroup label="Length">
               <option value="shorter">Shorter</option>
               <option value="as-is" selected>Same length</option>
               <option value="longer">Longer</option>
-            </select>
-          </div>
+            </optgroup>
+          </select>
         </div>
       </div>
 
