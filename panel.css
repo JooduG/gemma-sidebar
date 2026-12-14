@@ -641,20 +641,16 @@ footer[data-busy="true"] .console-pill {
   --size: 2rem;
 }
 
-.pill-icon-btn {
-  &[aria-expanded="true"],
-  &:hover:not(:disabled) {
-    color: var(--color-frisk);
-    background: color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
-  }
+.pill-icon-btn[aria-expanded="true"] {
+  color: var(--color-frisk);
+  background: var(--bg-hover);
 }
 
 .pill-run-btn {
-  color: var(--mode-accent);
+  --hover-fg: var(--mode-accent);
+  --hover-bg: color-mix(in oklch, var(--mode-accent) 16%, transparent);
 
-  &:hover:not(:disabled) {
-    background: color-mix(in oklch, var(--mode-accent) 16%, transparent);
-  }
+  color: var(--mode-accent);
 }
 
 .attached-chips {
@@ -798,6 +794,8 @@ footer[data-busy="true"] .console-pill {
 }
 
 .mode-tab {
+  --hover-bg: transparent;
+
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -875,9 +873,10 @@ footer:has(.mode-options-drawer:not([hidden]))
 }
 
 .mention-item {
-  &.is-selected,
-  &:hover {
-    background: color-mix(in oklch, var(--color-blue) 16%, transparent);
+  --hover-bg: color-mix(in oklch, var(--color-blue) 16%, transparent);
+
+  &.is-selected {
+    background: var(--hover-bg);
   }
 }
 
@@ -902,16 +901,10 @@ footer:has(.mode-options-drawer:not([hidden]))
   border-radius: var(--rounded-sharp);
 }
 
-button.ui-panel:hover:not(:disabled),
-.ui-input:is(button, select):hover:not(:disabled),
-.ui-button:hover:not(:disabled) {
-  color: var(--color-frisk);
-  background: var(--bg-hover);
-}
-
-.mode-tab:hover {
-  color: var(--color-frisk);
-  background: transparent;
+button:hover:enabled,
+select:hover:enabled {
+  color: var(--hover-fg, var(--color-frisk));
+  background: var(--hover-bg, var(--bg-hover));
 }
 
 @keyframes fadeSlide {
