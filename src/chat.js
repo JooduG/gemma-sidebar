@@ -1277,6 +1277,9 @@ export function createChatController({
     }
     mode = nextMode;
     modeOptionsOpen = false;
+    if (contextMenuPopover.matches(":popover-open")) {
+      contextMenuPopover.hidePopover();
+    }
     guardedTransition(() => updateComposerUI());
   }
 

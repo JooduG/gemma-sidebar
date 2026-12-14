@@ -273,6 +273,20 @@ select::picker(select) {
   border-radius: var(--rounded-sharp);
 }
 
+/* Fallback for browsers without styleable selects: custom face (the
+   picker list itself falls back to native, which is fine). */
+@supports not (appearance: base-select) {
+  select.dock-ctl {
+    padding-right: 1.5rem;
+    line-height: 1.875rem;
+    appearance: none;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%2393a0b4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 0.625rem auto;
+  }
+}
+
 meter {
   flex: 1;
   max-width: 5rem;
@@ -687,6 +701,7 @@ footer[data-busy="true"] .console-pill {
   grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 6.25rem));
   gap: 0.375rem;
   align-items: center;
+  padding-top: 1.125rem;
   border-color: color-mix(
     in oklch,
     var(--mode-accent) 26%,
@@ -703,6 +718,30 @@ footer[data-busy="true"] .console-pill {
 
 .slot-pair {
   display: contents;
+}
+
+.opt-slot {
+  position: relative;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.opt-legend {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 0.5rem;
+  font-family: var(--type-label-font-family);
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: var(--color-frozen);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.opt-ctl-row {
+  gap: 0.25rem;
 }
 
 .dock-ctl {

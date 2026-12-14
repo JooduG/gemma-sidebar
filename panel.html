@@ -44,7 +44,6 @@
               <strong>Summarize Tab</strong>
               <small>Key points from active page</small>
             </span>
-            <span class="ui-badge is-zero">0-tok</span>
           </button>
 
           <button
@@ -56,7 +55,6 @@
               <strong>Inspect View</strong>
               <small>Ask about what's on screen</small>
             </span>
-            <span class="ui-badge is-gemma">Gemma 4</span>
           </button>
 
           <button
@@ -68,7 +66,6 @@
               <strong>Sync &amp; WebMCP</strong>
               <small>Index open tabs &amp; page tools</small>
             </span>
-            <span class="ui-badge is-zero">Index</span>
           </button>
         </div>
       </div>
@@ -237,26 +234,31 @@
       <!-- Mode-Options Roll-Out Drawer (same width as console pill, toggled on active tab click) -->
       <div id="modeOptionsDrawer" class="mode-options-drawer ui-panel" hidden>
         <div class="cluster context-slot">
-          <button
-            id="contextTrigger"
-            type="button"
-            class="dock-ctl ui-input context-trigger truncate"
-            popovertarget="contextMenuPopover"
-            aria-expanded="false"
-            title="Choose context scope, capture screen, or attach tab"
-          >
-            <span id="contextTriggerLabel" class="truncate">This Tab</span>
-          </button>
-          <button
-            id="contextClearBtn"
-            type="button"
-            class="ui-button btn-icon context-clear is-mode"
-            hidden
-            title="Clear context override"
-            aria-label="Clear context override"
-          >
-            ×
-          </button>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Context</span>
+            <div class="cluster opt-ctl-row">
+              <button
+                id="contextTrigger"
+                type="button"
+                class="dock-ctl ui-input context-trigger truncate"
+                popovertarget="contextMenuPopover"
+                aria-expanded="false"
+                title="Choose context scope, capture screen, or attach tab"
+              >
+                <span id="contextTriggerLabel" class="truncate">This Tab</span>
+              </button>
+              <button
+                id="contextClearBtn"
+                type="button"
+                class="ui-button btn-icon context-clear is-mode"
+                hidden
+                title="Clear context override"
+                aria-label="Clear context override"
+              >
+                ×
+              </button>
+            </div>
+          </div>
 
           <div
             id="contextMenuPopover"
@@ -359,67 +361,85 @@
         </div>
 
         <div id="summarizeControls" class="slot-pair" hidden>
-          <select
-            id="sumTypeSelect"
-            class="dock-ctl ui-input"
-            aria-label="Summary format"
-          >
-            <option value="key-points" selected>Key Points</option>
-            <option value="tldr">TL;DR</option>
-            <option value="headline">Headline</option>
-            <option value="teaser">Teaser</option>
-          </select>
-          <select
-            id="sumLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Summary length"
-          >
-            <option value="short">Short</option>
-            <option value="medium" selected>Medium</option>
-            <option value="long">Long</option>
-          </select>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Format</span>
+            <select
+              id="sumTypeSelect"
+              class="dock-ctl ui-input"
+              aria-label="Summary format"
+            >
+              <option value="key-points" selected>Key Points</option>
+              <option value="tldr">TL;DR</option>
+              <option value="headline">Headline</option>
+              <option value="teaser">Teaser</option>
+            </select>
+          </div>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Length</span>
+            <select
+              id="sumLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Summary length"
+            >
+              <option value="short">Short</option>
+              <option value="medium" selected>Medium</option>
+              <option value="long">Long</option>
+            </select>
+          </div>
         </div>
 
         <div id="writeControls" class="slot-pair" hidden>
-          <select
-            id="writeToneSelect"
-            class="dock-ctl ui-input"
-            aria-label="Writer tone"
-          >
-            <option value="formal">Formal</option>
-            <option value="neutral" selected>Neutral</option>
-            <option value="casual">Casual</option>
-          </select>
-          <select
-            id="writeLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Writer length"
-          >
-            <option value="short">Short</option>
-            <option value="medium" selected>Medium</option>
-            <option value="long">Long</option>
-          </select>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Tone</span>
+            <select
+              id="writeToneSelect"
+              class="dock-ctl ui-input"
+              aria-label="Writer tone"
+            >
+              <option value="formal">Formal</option>
+              <option value="neutral" selected>Neutral</option>
+              <option value="casual">Casual</option>
+            </select>
+          </div>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Length</span>
+            <select
+              id="writeLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Writer length"
+            >
+              <option value="short">Short</option>
+              <option value="medium" selected>Medium</option>
+              <option value="long">Long</option>
+            </select>
+          </div>
         </div>
 
         <div id="rewriteControls" class="slot-pair" hidden>
-          <select
-            id="rewriteToneSelect"
-            class="dock-ctl ui-input"
-            aria-label="Rewriter tone"
-          >
-            <option value="more-formal">More formal</option>
-            <option value="as-is" selected>Same tone</option>
-            <option value="more-casual">More casual</option>
-          </select>
-          <select
-            id="rewriteLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Rewriter length"
-          >
-            <option value="shorter">Shorter</option>
-            <option value="as-is" selected>Same length</option>
-            <option value="longer">Longer</option>
-          </select>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Tone</span>
+            <select
+              id="rewriteToneSelect"
+              class="dock-ctl ui-input"
+              aria-label="Rewriter tone"
+            >
+              <option value="more-formal">More formal</option>
+              <option value="as-is" selected>Same tone</option>
+              <option value="more-casual">More casual</option>
+            </select>
+          </div>
+          <div class="stack opt-slot">
+            <span class="opt-legend">Length</span>
+            <select
+              id="rewriteLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Rewriter length"
+            >
+              <option value="shorter">Shorter</option>
+              <option value="as-is" selected>Same length</option>
+              <option value="longer">Longer</option>
+            </select>
+          </div>
         </div>
       </div>
 
