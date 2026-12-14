@@ -69,7 +69,8 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   function setSheetOpen(open) {
-    controlsDrawer.hidden = !open;
+    controlsDrawer.classList.toggle("open", open);
+    controlsDrawer.inert = !open;
     controlsToggleBtn?.setAttribute("aria-expanded", String(open));
     if (open) {
       refreshIndexStats().catch(() => {});
@@ -82,7 +83,13 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   controlsToggleBtn?.addEventListener("click", () => {
-    setSheetOpen(controlsDrawer.hidden);
+    setSheetOpen(!controlsDrawer.classList.contains("open"));
+  });
+  // Mouse-toggling the drawer must not steal typing focus: suppress the
+  // mousedown focus shift (keyboard Tab focus and activation are
+  // unaffected, and aria-expanded still announces the state).
+  controlsToggleBtn?.addEventListener("mousedown", (event) => {
+    event.preventDefault();
   });
   controlsCloseBtn?.addEventListener("click", () => closeSheet());
 
@@ -345,7 +352,7 @@ export function createControlsDrawer({ llm, chat }) {
     }
 
     activeWebMcp = await discoverWebMcpTools(targetId);
-    if (scanAll || !controlsDrawer.hidden) {
+    if (scanAll || controlsDrawer.classList.contains("open")) {
       allWebMcp = await discoverAllWebMcpTabs({ currentWindowOnly: false });
     }
     renderWebMcpSection();

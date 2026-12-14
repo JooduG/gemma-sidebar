@@ -474,7 +474,13 @@ export function createChatController({
     unifiedConsole.dataset.mode = mode;
     unifiedConsole.dataset.busy = String(isBusy);
     document.documentElement.dataset.generating = String(isBusy);
-    modeOptionsDrawer.hidden = !modeOptionsOpen;
+    modeOptionsDrawer.classList.toggle("open", modeOptionsOpen);
+    modeOptionsDrawer.inert = !modeOptionsOpen;
+    if (!modeOptionsOpen) {
+      for (const pop of modeOptionsDrawer.querySelectorAll(":popover-open")) {
+        pop.hidePopover();
+      }
+    }
 
     for (const btn of modeTabBtns) {
       const active = btn.dataset.mode === mode;
@@ -1461,6 +1467,17 @@ export function createChatController({
       submitComposer();
     }
   });
+
+  // Typing tier for the console glow: full light-up only while the composer
+  // itself holds focus (focus/blur fire regardless of :focus matching, so
+  // this stays testable everywhere).
+  const consolePill = document.getElementById("consolePill");
+  composerInput.addEventListener("focus", () =>
+    consolePill?.classList.add("typing"),
+  );
+  composerInput.addEventListener("blur", () =>
+    consolePill?.classList.remove("typing"),
+  );
 
   document.addEventListener("paste", async (e) => {
     if (isBusy) return;

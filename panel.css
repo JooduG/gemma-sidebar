@@ -31,13 +31,18 @@
 :root {
   --border-subtle: 1px solid
     color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
-  --bg-hover: color-mix(
-    in oklch,
-    var(--color-chalk) 60%,
-    var(--color-frisk) 12%
-  );
   --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
   --t-std: var(--motion-standard-duration) var(--motion-standard-easing);
+
+  /* Drawer choreography: a slow unfurl on open, a quicker (but visible)
+     fold on close. Bare durations so the visibility delay can reuse them;
+     open rides the standard ease-out, close a soft ease-in-out so the fold
+     spreads across its whole (shorter) run instead of snapping shut.
+     Derived from --motion-standard-duration so reduced-motion still
+     collapses them. */
+  --drawer-open-duration: calc(var(--motion-standard-duration) * 1.6);
+  --drawer-close-duration: calc(var(--motion-standard-duration) * 0.85);
+  --drawer-close-easing: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 body {
@@ -110,11 +115,18 @@ textarea {
 
 :disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  filter: brightness(0.65) grayscale(0.45);
 }
 
+button:active:enabled {
+  filter: brightness(0.85);
+  transform: scale(0.94);
+}
+
+/* Focus follows the active tab: --mode-accent resolves per footer data-mode
+   and falls back to blue anywhere outside the console. */
 :focus-visible {
-  outline: 2px solid var(--color-blue);
+  outline: 2px solid var(--mode-accent, var(--color-blue));
   outline-offset: 2px;
 }
 
@@ -363,7 +375,9 @@ main {
   border: var(--border-subtle);
   transition:
     background var(--t-fast),
-    color var(--t-fast);
+    color var(--t-fast),
+    filter var(--t-fast),
+    transform var(--t-fast);
 }
 
 .ui-button,
@@ -374,7 +388,9 @@ main {
   justify-content: center;
   transition:
     background var(--t-fast),
-    color var(--t-fast);
+    color var(--t-fast),
+    filter var(--t-fast),
+    transform var(--t-fast);
 }
 
 .popover-item,
@@ -513,6 +529,19 @@ main {
   border-radius: var(--rounded-sharp);
 }
 
+/* Text-grade hover rides the button system: brighten, never repaint. */
+a,
+summary,
+.msg-preview {
+  transition: filter var(--t-fast);
+}
+
+a:hover,
+summary:hover,
+.msg-preview:hover {
+  filter: brightness(1.25);
+}
+
 /* ---------- 2. Console Dock, Thumbnails & Drawers ---------- */
 
 footer {
@@ -603,10 +632,33 @@ main:has(.msg) .empty-state,
   padding: 0;
   border-radius: 1.5rem;
   box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--mode-accent) 28%, var(--color-gunmetal)),
+    0 0 0 1px color-mix(in oklch, var(--mode-accent) 55%, transparent),
     0 0 1.25rem -0.25rem
       color-mix(in oklch, var(--mode-accent) 24%, transparent);
   transition: box-shadow var(--t-std);
+}
+
+/* Control focus (gear, send, drawer buttons) lights the pill halfway. */
+.console-pill:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--mode-accent) 75%, transparent),
+    0 0 1.125rem -0.25rem
+      color-mix(in oklch, var(--mode-accent) 28%, transparent);
+}
+
+/* Typing focus is the full light-up: the ring follows the input field,
+   not just any focus inside the pill (tracked with a .typing class, since
+   :focus matching can't be relied on inside every host). */
+.console-pill.typing {
+  box-shadow:
+    0 0 0 1px var(--mode-accent),
+    0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 32%, transparent);
+}
+
+/* The pill's own ring is the focus signal: no inner outlines inside it,
+   so focusing the composer lights up the outer border only. */
+.console-pill :focus-visible {
+  outline: none;
 }
 
 footer[data-busy="true"] .console-pill {
@@ -626,16 +678,41 @@ footer[data-busy="true"] .console-pill {
   --size: 2rem;
 }
 
-.pill-icon-btn[aria-expanded="true"] {
-  color: var(--color-frisk);
-  background: var(--bg-hover);
-}
-
 .pill-run-btn {
   --hover-fg: var(--mode-accent);
-  --hover-bg: color-mix(in oklch, var(--mode-accent) 16%, transparent);
 
   color: var(--mode-accent);
+}
+
+/* Kinetic console furniture (rpglitchen-inspired): the gear rolls on hover
+   and rests rotated while its drawer is open; the send icon thrusts.
+   Scoped through .pill-input-row (not IDs) for selector-id-pattern, and
+   specific enough to sit after the details svg rules above. */
+.pill-input-row .pill-icon-btn svg {
+  transition: transform 300ms cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.pill-input-row .pill-icon-btn[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.pill-input-row .pill-icon-btn:hover:enabled svg {
+  transform: rotate(120deg);
+}
+
+@keyframes nudge-x {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+.pill-input-row .pill-run-btn:hover:enabled svg {
+  animation: nudge-x 0.45s ease-in-out infinite;
 }
 
 .attached-chips {
@@ -643,43 +720,86 @@ footer[data-busy="true"] .console-pill {
 }
 
 .workspace-panel {
-  gap: 0.625rem;
+  display: grid;
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  padding-block: 0;
+  padding-inline: 0.75rem;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
+    opacity var(--drawer-close-duration) var(--drawer-close-easing),
+    padding-block var(--drawer-close-duration) var(--drawer-close-easing),
+    visibility 0s linear var(--drawer-close-duration);
+}
+
+.mode-options-drawer {
+  display: grid;
+  visibility: hidden;
+  grid-template-rows: 0fr;
+  padding-block: 0;
+  padding-inline: var(--spacing-tight);
+  border-color: transparent;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
+    opacity var(--drawer-close-duration) var(--drawer-close-easing),
+    padding-block var(--drawer-close-duration) var(--drawer-close-easing),
+    border-color var(--drawer-close-duration) var(--drawer-close-easing),
+    visibility 0s linear var(--drawer-close-duration);
+}
+
+.workspace-panel.open,
+.mode-options-drawer.open {
+  visibility: visible;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--drawer-open-duration) var(--motion-standard-easing),
+    opacity var(--drawer-open-duration) var(--motion-standard-easing),
+    padding-block var(--drawer-open-duration) var(--motion-standard-easing),
+    border-color var(--drawer-open-duration) var(--motion-standard-easing),
+    visibility 0s;
+}
+
+.workspace-panel.open {
+  padding-block: 0.75rem;
+}
+
+.mode-options-drawer.open {
+  padding-block: var(--spacing-tight);
+  border-color: color-mix(
+    in oklch,
+    var(--mode-accent) 26%,
+    var(--color-gunmetal)
+  );
+}
+
+.drawer-unfold {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.drawer-scroll {
   max-height: 52dvh;
-  padding: 0.75rem;
   overflow-y: auto;
-  border-bottom: var(--border-subtle);
+}
+
+.drawer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 6.25rem));
+  gap: 0.375rem;
+  align-items: center;
 }
 
 .workspace-panel h2 {
   font-size: 0.875rem;
 }
 
-.workspace-panel > div {
-  padding-top: 0.5rem;
-  border-top: var(--border-subtle);
-}
-
-.workspace-panel > .bar {
-  justify-content: flex-end;
-}
-
 .sheet-actions-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.375rem;
-}
-
-.mode-options-drawer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 6.25rem));
-  gap: 0.375rem;
-  align-items: center;
-  border-color: color-mix(
-    in oklch,
-    var(--mode-accent) 26%,
-    var(--color-gunmetal)
-  );
-  animation: fadeSlide var(--t-fast);
 }
 
 .context-slot {
@@ -706,7 +826,8 @@ footer[data-busy="true"] .console-pill {
   line-height: 1;
   transition:
     background var(--t-fast),
-    color var(--t-fast);
+    color var(--t-fast),
+    transform var(--t-fast);
 }
 
 .context-trigger {
@@ -770,6 +891,19 @@ footer[data-busy="true"] .console-pill {
   border-top: var(--border-subtle);
 }
 
+/* NOTE: these divider rules live here (not in the workspace section above)
+   so the lower-specificity popover-child rules precede them — stylelint
+   no-descending-specificity. Still scoped to .workspace-panel so the
+   mode-options drawer children never pick up the divider. */
+.workspace-panel .drawer-unfold > div {
+  padding-top: 0.5rem;
+  border-top: var(--border-subtle);
+}
+
+.workspace-panel .drawer-unfold > .bar {
+  justify-content: flex-end;
+}
+
 .context-popover:not(:popover-open) {
   display: none;
 }
@@ -797,8 +931,6 @@ footer[data-busy="true"] .console-pill {
 }
 
 .mode-tab {
-  --hover-bg: transparent;
-
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -831,7 +963,7 @@ footer[data-busy="true"] .console-pill {
 
 .mode-tab[aria-selected="true"] {
   font-weight: 600;
-  color: var(--color-frisk);
+  color: var(--mode-accent);
 }
 
 .mode-tab[aria-selected="true"]::after {
@@ -839,8 +971,7 @@ footer[data-busy="true"] .console-pill {
   box-shadow: 0 0 6px var(--mode-accent);
 }
 
-footer:has(.mode-options-drawer:not([hidden]))
-  .mode-tab[aria-selected="true"]::after {
+footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
   width: 14px;
 }
 
@@ -871,11 +1002,11 @@ footer:has(.mode-options-drawer:not([hidden]))
 }
 
 .mention-item {
-  --hover-bg: color-mix(in oklch, var(--color-blue) 16%, transparent);
+  --selected-bg: color-mix(in oklch, var(--color-blue) 16%, transparent);
 }
 
 .mention-item.is-selected {
-  background: var(--hover-bg);
+  background: var(--selected-bg);
 }
 
 /* ---------- 3. Buttons & Lightbox ---------- */
@@ -899,10 +1030,9 @@ footer:has(.mode-options-drawer:not([hidden]))
   border-radius: var(--rounded-sharp);
 }
 
-button:hover:enabled,
-select:hover:enabled {
+button:hover:enabled {
   color: var(--hover-fg, var(--color-frisk));
-  background: var(--hover-bg, var(--bg-hover));
+  filter: brightness(1.25);
 }
 
 @keyframes fadeSlide {
@@ -930,7 +1060,7 @@ select:hover:enabled {
 }
 
 @container (max-width: 340px) {
-  .mode-options-drawer {
+  .drawer-grid {
     grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 5.25rem));
   }
 }

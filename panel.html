@@ -132,64 +132,70 @@
 
         <section
           id="controlsDrawer"
-          class="workspace-panel stack"
-          hidden
+          class="workspace-panel"
+          inert
           aria-label="Workspace controls"
         >
-          <header class="bar">
-            <div class="cluster">
-              <h2>Workspace</h2>
-              <span id="tabsIndexBadge" class="ui-badge">0 indexed</span>
-            </div>
-            <button
-              id="controlsCloseBtn"
-              type="button"
-              class="ui-button btn-icon"
-              aria-label="Close workspace"
-            >
-              ×
-            </button>
-          </header>
-
-          <div class="stack">
-            <div class="sheet-actions-grid">
-              <button
-                id="syncTabsBtn"
-                type="button"
-                class="ui-button"
-                title="Index open tabs and scan WebMCP tools across all live tabs"
-              >
-                Sync Tabs
-              </button>
-              <button id="autoGroupBtn" type="button" class="ui-button">
-                Auto-Group
-              </button>
-              <button id="findDuplicatesBtn" type="button" class="ui-button">
-                Duplicates
-              </button>
-            </div>
-            <small id="tabsStatsLine">
-              Synced strictly to currently open tabs.
-            </small>
-          </div>
-
-          <div class="stack">
-            <div class="bar">
+          <div class="drawer-unfold drawer-scroll stack">
+            <header class="bar">
               <div class="cluster">
-                <span class="eyebrow">Page Tools</span>
-                <span id="webMcpDrawerBadge" class="ui-badge">0</span>
+                <h2>Workspace</h2>
+                <span id="tabsIndexBadge" class="ui-badge">0 indexed</span>
               </div>
-              <button id="webMcpDemoBtn" type="button" class="ui-button">
-                Inject Demo
+              <button
+                id="controlsCloseBtn"
+                type="button"
+                class="ui-button btn-icon"
+                aria-label="Close workspace"
+              >
+                ×
+              </button>
+            </header>
+
+            <div class="stack">
+              <div class="sheet-actions-grid">
+                <button
+                  id="syncTabsBtn"
+                  type="button"
+                  class="ui-button"
+                  title="Index open tabs and scan WebMCP tools across all live tabs"
+                >
+                  Sync Tabs
+                </button>
+                <button id="autoGroupBtn" type="button" class="ui-button">
+                  Auto-Group
+                </button>
+                <button id="findDuplicatesBtn" type="button" class="ui-button">
+                  Duplicates
+                </button>
+              </div>
+              <small id="tabsStatsLine">
+                Synced strictly to currently open tabs.
+              </small>
+            </div>
+
+            <div class="stack">
+              <div class="bar">
+                <div class="cluster">
+                  <span class="eyebrow">Page Tools</span>
+                  <span id="webMcpDrawerBadge" class="ui-badge">0</span>
+                </div>
+                <button id="webMcpDemoBtn" type="button" class="ui-button">
+                  Inject Demo
+                </button>
+              </div>
+              <div id="webMcpList" class="stack"></div>
+            </div>
+
+            <div class="bar">
+              <button
+                id="clearChatBtn"
+                type="button"
+                class="ui-button is-danger"
+              >
+                Clear Chat
               </button>
             </div>
-            <div id="webMcpList" class="stack"></div>
-          </div>
-
-          <div class="bar">
-            <button id="clearChatBtn" type="button" class="ui-button is-danger">
-              Clear Chat
-            </button>
           </div>
         </section>
 
@@ -232,203 +238,205 @@
       </div>
 
       <!-- Mode-Options Roll-Out Drawer (same width as console pill, toggled on active tab click) -->
-      <div id="modeOptionsDrawer" class="mode-options-drawer ui-panel" hidden>
-        <div class="cluster context-slot">
-          <button
-            id="contextTrigger"
-            type="button"
-            class="dock-ctl ui-input context-trigger truncate"
-            popovertarget="contextMenuPopover"
-            aria-expanded="false"
-            title="Choose context scope, capture screen, or attach tab"
-          >
-            <span id="contextTriggerLabel" class="truncate">This Tab</span>
-          </button>
-          <button
-            id="contextClearBtn"
-            type="button"
-            class="ui-button btn-icon context-clear is-mode"
-            hidden
-            title="Clear context override"
-            aria-label="Clear context override"
-          >
-            ×
-          </button>
+      <div id="modeOptionsDrawer" class="mode-options-drawer ui-panel" inert>
+        <div class="drawer-unfold drawer-grid">
+          <div class="cluster context-slot">
+            <button
+              id="contextTrigger"
+              type="button"
+              class="dock-ctl ui-input context-trigger truncate"
+              popovertarget="contextMenuPopover"
+              aria-expanded="false"
+              title="Choose context scope, capture screen, or attach tab"
+            >
+              <span id="contextTriggerLabel" class="truncate">This Tab</span>
+            </button>
+            <button
+              id="contextClearBtn"
+              type="button"
+              class="ui-button btn-icon context-clear is-mode"
+              hidden
+              title="Clear context override"
+              aria-label="Clear context override"
+            >
+              ×
+            </button>
 
-          <div
-            id="contextMenuPopover"
-            popover="auto"
-            class="context-popover ui-panel stack"
-            aria-label="Context and capture options"
-          >
-            <div id="contextScopeGroup" class="stack">
-              <div class="eyebrow">Context</div>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-scope="tab"
-              >
-                This Tab
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-scope="view"
-              >
-                Visible View
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-scope="group"
-              >
-                Tab Group
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-scope="all"
-              >
-                All Tabs
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                hidden
-                data-context-scope="prompt"
-              >
-                Prompt / Typed
-              </button>
-            </div>
-            <div class="stack">
-              <div class="eyebrow">Capture &amp; Attach</div>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-action="capture-tab"
-              >
-                Capture Tab
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-action="capture-pane"
-              >
-                Select Pane
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-action="capture-window"
-              >
-                Capture Window
-              </button>
-              <button
-                type="button"
-                class="ui-panel bar popover-item"
-                data-context-action="attach-tab"
-              >
-                Attach @Tab…
-              </button>
+            <div
+              id="contextMenuPopover"
+              popover="auto"
+              class="context-popover ui-panel stack"
+              aria-label="Context and capture options"
+            >
+              <div id="contextScopeGroup" class="stack">
+                <div class="eyebrow">Context</div>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-scope="tab"
+                >
+                  This Tab
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-scope="view"
+                >
+                  Visible View
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-scope="group"
+                >
+                  Tab Group
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-scope="all"
+                >
+                  All Tabs
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  hidden
+                  data-context-scope="prompt"
+                >
+                  Prompt / Typed
+                </button>
+              </div>
+              <div class="stack">
+                <div class="eyebrow">Capture &amp; Attach</div>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-action="capture-tab"
+                >
+                  Capture Tab
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-action="capture-pane"
+                >
+                  Select Pane
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-action="capture-window"
+                >
+                  Capture Window
+                </button>
+                <button
+                  type="button"
+                  class="ui-panel bar popover-item"
+                  data-context-action="attach-tab"
+                >
+                  Attach @Tab…
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div id="chatControls" class="slot-pair">
-          <button
-            id="toolsToggleBtn"
-            type="button"
-            class="dock-ctl ui-input inline-toggle"
-            aria-pressed="true"
-            title="Enable or disable browser &amp; WebMCP tools"
-          >
-            Tools
-          </button>
-          <button
-            id="greedyToggleBtn"
-            type="button"
-            class="dock-ctl ui-input inline-toggle"
-            aria-pressed="true"
-            title="MTP greedy decoding vs standard sampling"
-          >
-            Greedy
-          </button>
-        </div>
+          <div id="chatControls" class="slot-pair">
+            <button
+              id="toolsToggleBtn"
+              type="button"
+              class="dock-ctl ui-input inline-toggle"
+              aria-pressed="true"
+              title="Enable or disable browser &amp; WebMCP tools"
+            >
+              Tools
+            </button>
+            <button
+              id="greedyToggleBtn"
+              type="button"
+              class="dock-ctl ui-input inline-toggle"
+              aria-pressed="true"
+              title="MTP greedy decoding vs standard sampling"
+            >
+              Greedy
+            </button>
+          </div>
 
-        <div id="summarizeControls" class="slot-pair" hidden>
-          <select
-            id="sumTypeSelect"
-            class="dock-ctl ui-input"
-            aria-label="Summary format"
-          >
-            <optgroup label="Format">
-              <option value="key-points" selected>Key Points</option>
-              <option value="tldr">TL;DR</option>
-              <option value="headline">Headline</option>
-              <option value="teaser">Teaser</option>
-            </optgroup>
-          </select>
-          <select
-            id="sumLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Summary length"
-          >
-            <optgroup label="Length">
-              <option value="short">Short</option>
-              <option value="medium" selected>Medium</option>
-              <option value="long">Long</option>
-            </optgroup>
-          </select>
-        </div>
+          <div id="summarizeControls" class="slot-pair" hidden>
+            <select
+              id="sumTypeSelect"
+              class="dock-ctl ui-input"
+              aria-label="Summary format"
+            >
+              <optgroup label="Format">
+                <option value="key-points" selected>Key Points</option>
+                <option value="tldr">TL;DR</option>
+                <option value="headline">Headline</option>
+                <option value="teaser">Teaser</option>
+              </optgroup>
+            </select>
+            <select
+              id="sumLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Summary length"
+            >
+              <optgroup label="Length">
+                <option value="short">Short</option>
+                <option value="medium" selected>Medium</option>
+                <option value="long">Long</option>
+              </optgroup>
+            </select>
+          </div>
 
-        <div id="writeControls" class="slot-pair" hidden>
-          <select
-            id="writeToneSelect"
-            class="dock-ctl ui-input"
-            aria-label="Writer tone"
-          >
-            <optgroup label="Tone">
-              <option value="formal">Formal</option>
-              <option value="neutral" selected>Neutral</option>
-              <option value="casual">Casual</option>
-            </optgroup>
-          </select>
-          <select
-            id="writeLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Writer length"
-          >
-            <optgroup label="Length">
-              <option value="short">Short</option>
-              <option value="medium" selected>Medium</option>
-              <option value="long">Long</option>
-            </optgroup>
-          </select>
-        </div>
+          <div id="writeControls" class="slot-pair" hidden>
+            <select
+              id="writeToneSelect"
+              class="dock-ctl ui-input"
+              aria-label="Writer tone"
+            >
+              <optgroup label="Tone">
+                <option value="formal">Formal</option>
+                <option value="neutral" selected>Neutral</option>
+                <option value="casual">Casual</option>
+              </optgroup>
+            </select>
+            <select
+              id="writeLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Writer length"
+            >
+              <optgroup label="Length">
+                <option value="short">Short</option>
+                <option value="medium" selected>Medium</option>
+                <option value="long">Long</option>
+              </optgroup>
+            </select>
+          </div>
 
-        <div id="rewriteControls" class="slot-pair" hidden>
-          <select
-            id="rewriteToneSelect"
-            class="dock-ctl ui-input"
-            aria-label="Rewriter tone"
-          >
-            <optgroup label="Tone">
-              <option value="more-formal">More formal</option>
-              <option value="as-is" selected>Same tone</option>
-              <option value="more-casual">More casual</option>
-            </optgroup>
-          </select>
-          <select
-            id="rewriteLengthSelect"
-            class="dock-ctl ui-input"
-            aria-label="Rewriter length"
-          >
-            <optgroup label="Length">
-              <option value="shorter">Shorter</option>
-              <option value="as-is" selected>Same length</option>
-              <option value="longer">Longer</option>
-            </optgroup>
-          </select>
+          <div id="rewriteControls" class="slot-pair" hidden>
+            <select
+              id="rewriteToneSelect"
+              class="dock-ctl ui-input"
+              aria-label="Rewriter tone"
+            >
+              <optgroup label="Tone">
+                <option value="more-formal">More formal</option>
+                <option value="as-is" selected>Same tone</option>
+                <option value="more-casual">More casual</option>
+              </optgroup>
+            </select>
+            <select
+              id="rewriteLengthSelect"
+              class="dock-ctl ui-input"
+              aria-label="Rewriter length"
+            >
+              <optgroup label="Length">
+                <option value="shorter">Shorter</option>
+                <option value="as-is" selected>Same length</option>
+                <option value="longer">Longer</option>
+              </optgroup>
+            </select>
+          </div>
         </div>
       </div>
 
