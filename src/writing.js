@@ -163,9 +163,8 @@ export async function runDedicatedTask({
 
   // Detect Swedish before running English-only task APIs
   const mainLang = await detectLanguage(text, { onStatus });
-  const ctxLang =
-    steeringContext ?
-      await detectLanguage(steeringContext, { onStatus })
+  const ctxLang = steeringContext
+    ? await detectLanguage(steeringContext, { onStatus })
     : { isSwedish: false };
 
   if (task === "proofread") {
@@ -206,8 +205,9 @@ export async function runDedicatedTask({
       const fitted = await fitTextToQuota(proofreader, text, runOpts);
       const result = await proofreader.proofread(fitted.text, runOpts);
       const correctedInput = result?.correctedInput ?? fitted.text;
-      const corrections =
-        Array.isArray(result?.corrections) ? result.corrections : [];
+      const corrections = Array.isArray(result?.corrections)
+        ? result.corrections
+        : [];
       return {
         kind: "proofread",
         original: fitted.text,
@@ -549,8 +549,9 @@ export async function ocrToWriting(
     };
   }
 
-  const effectiveTask =
-    ["summarize", "rewrite", "proofread"].includes(task) ? task : "summarize";
+  const effectiveTask = ["summarize", "rewrite", "proofread"].includes(task)
+    ? task
+    : "summarize";
 
   const steering = String(context || contextNote || "").trim();
   const taskResult = await runDedicatedTask({

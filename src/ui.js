@@ -14,11 +14,11 @@ const ICON_PATHS = Object.freeze({
 
 const FILLED_ICONS = new Set(["send", "stop"]);
 
-export function createIcon(name, className = "icon", doc = document) {
+export function createIcon(name, className = "", doc = document) {
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", className);
+  if (className) svg.setAttribute("class", className);
 
   const d = ICON_PATHS[name];
   if (d) {

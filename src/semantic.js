@@ -539,8 +539,8 @@ function formatResolvedTabData(cached, inactive) {
 function isUsableCache(cached) {
   return Boolean(
     cached &&
-      cached.embeddingSpace === activeEmbeddingSpace &&
-      cached.chunks?.length,
+    cached.embeddingSpace === activeEmbeddingSpace &&
+    cached.chunks?.length,
   );
 }
 
@@ -550,7 +550,9 @@ async function resolveTabIndexData(tab, { cacheOnly = false } = {}) {
 
   if (cacheOnly) {
     const cached = await getCachedPage(url);
-    return isUsableCache(cached) ? formatResolvedTabData(cached, inactive) : null;
+    return isUsableCache(cached)
+      ? formatResolvedTabData(cached, inactive)
+      : null;
   }
 
   if (inactive) {

@@ -20,6 +20,9 @@ const PROP_MAP = {
   letterSpacing: "letter-spacing",
   textTransform: "text-transform",
   fontFeature: "font-feature-settings",
+  backgroundColor: "background",
+  textColor: "color",
+  rounded: "border-radius",
   borderRadius: "border-radius",
   boxShadow: "box-shadow",
 };

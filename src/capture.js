@@ -15,7 +15,12 @@ import {
   MAX_STITCH_PHYSICAL_HEIGHT,
   MAX_STITCH_SLICES,
 } from "./core.js";
-import { getActiveTabInfo, getPageText, getTabById, getTabTextById } from "./tabs.js";
+import {
+  getActiveTabInfo,
+  getPageText,
+  getTabById,
+  getTabTextById,
+} from "./tabs.js";
 
 let lastCaptureTimestamp = 0;
 let captureQueue = Promise.resolve();
@@ -646,9 +651,9 @@ export async function captureFullPageAsset({
       args: [info.mode],
       func: (mode) => {
         const el =
-          mode === "element" ?
-            document.querySelector('[data-gemma-scroll-target="1"]')
-          : document.scrollingElement || document.documentElement;
+          mode === "element"
+            ? document.querySelector('[data-gemma-scroll-target="1"]')
+            : document.scrollingElement || document.documentElement;
         el?.scrollTo({ top: 0, behavior: "instant" });
       },
     });
@@ -695,9 +700,9 @@ export async function captureFullPageAsset({
             args: [info.mode],
             func: (mode) => {
               const root =
-                mode === "element" ?
-                  document.querySelector('[data-gemma-scroll-target="1"]')
-                : document.body;
+                mode === "element"
+                  ? document.querySelector('[data-gemma-scroll-target="1"]')
+                  : document.body;
               if (!root) return;
               for (const el of root.querySelectorAll("*")) {
                 const pos = getComputedStyle(el).position;
@@ -717,9 +722,9 @@ export async function captureFullPageAsset({
           args: [info.mode, targetY],
           func: (mode, y) => {
             const el =
-              mode === "element" ?
-                document.querySelector('[data-gemma-scroll-target="1"]')
-              : document.scrollingElement || document.documentElement;
+              mode === "element"
+                ? document.querySelector('[data-gemma-scroll-target="1"]')
+                : document.scrollingElement || document.documentElement;
             if (!el) return y;
             el.scrollTo({ top: y, behavior: "instant" });
             return el.scrollTop;
@@ -773,9 +778,9 @@ export async function captureFullPageAsset({
 
     onPhase?.("stitching");
     onStatus?.(
-      controller.stopRequested ?
-        `Stitching ${slices.length} captured slice(s)...`
-      : "Stitching lossless PNG...",
+      controller.stopRequested
+        ? `Stitching ${slices.length} captured slice(s)...`
+        : "Stitching lossless PNG...",
     );
 
     const outWidth = Math.round(info.clipWidth * scaleX);
@@ -812,12 +817,13 @@ export async function captureFullPageAsset({
 
     const blob = await canvas.convertToBlob({ type: "image/png" });
     const baseLabel =
-      info.frameId !== 0 ? "Full Pane (iframe)"
-      : info.mode === "element" ? "Full Pane"
-      : "Full Page";
-    const label =
-      controller.stopRequested ?
-        `${baseLabel} · stopped (${slices.length})`
+      info.frameId !== 0
+        ? "Full Pane (iframe)"
+        : info.mode === "element"
+          ? "Full Pane"
+          : "Full Page";
+    const label = controller.stopRequested
+      ? `${baseLabel} · stopped (${slices.length})`
       : baseLabel;
 
     return makeCaptureAsset(blob, outWidth, outHeight, "full", label, {
@@ -891,9 +897,9 @@ export async function extractCaptureContext(
 
   if (isWebCapture) {
     domText =
-      asset.tabId != null ?
-        await getTabTextById(asset.tabId, maxChars)
-      : await getPageText(maxChars);
+      asset.tabId != null
+        ? await getTabTextById(asset.tabId, maxChars)
+        : await getPageText(maxChars);
 
     if (domText.length >= sparseThreshold) {
       return {
@@ -908,9 +914,9 @@ export async function extractCaptureContext(
     }
 
     fallbackReason =
-      domText.length === 0 ?
-        "empty-dom"
-      : `sparse-dom (<${sparseThreshold} chars: ${domText.length})`;
+      domText.length === 0
+        ? "empty-dom"
+        : `sparse-dom (<${sparseThreshold} chars: ${domText.length})`;
   } else {
     fallbackReason = `non-dom-source (${asset.source})`;
   }

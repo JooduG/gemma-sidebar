@@ -135,8 +135,6 @@ export function createChatController({
   }
 
   const lightbox = createLightbox();
-
-  const statusRow = document.getElementById("statusRow");
   const statusStrip = document.getElementById("statusStrip");
   const captureAbortBtn = document.getElementById("captureAbortBtn");
   const unifiedConsole = document.getElementById("unifiedConsole");
@@ -244,15 +242,8 @@ export function createChatController({
     );
   }
 
-  function syncStatusRow() {
-    const hasStatus = Boolean(statusStrip.textContent.trim());
-    const hasAbort = !captureAbortBtn.classList.contains("hidden");
-    statusRow.classList.toggle("hidden", !hasStatus && !hasAbort);
-  }
-
   function setStatus(message = "") {
     statusStrip.textContent = message;
-    syncStatusRow();
   }
 
   function scrollFeedToBottom() {
@@ -271,10 +262,8 @@ export function createChatController({
     imageUrl = null,
     showCopy = role === "ai",
   }) {
-    emptyState.classList.add("hidden");
-
     const msgEl = document.createElement("article");
-    const classes = ["msg", role];
+    const classes = ["msg", "ui-panel", "stack", role];
     if (role === "ai") {
       classes.push(engine === "zero-token" ? "zero-token" : "gemma");
     }
@@ -284,22 +273,22 @@ export function createChatController({
     let bridgeTagEl = null;
     if (badge) {
       const headerEl = document.createElement("div");
-      headerEl.className = "msg-header";
+      headerEl.className = "bar";
 
       badgeEl = document.createElement("span");
-      badgeEl.className = `msg-kind-badge ${
+      badgeEl.className = `ui-badge ${
         badgeClass ||
         (engine === "zero-token"
           ? "is-zero"
           : engine === "notice"
-            ? "is-notice"
+            ? "is-warn"
             : "is-gemma")
       }`;
       badgeEl.textContent = badge;
       headerEl.appendChild(badgeEl);
 
       bridgeTagEl = document.createElement("span");
-      bridgeTagEl.className = "msg-bridge-tag hidden";
+      bridgeTagEl.className = "ui-badge is-zero hidden";
       bridgeTagEl.textContent = "sv↔en";
       bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
       headerEl.appendChild(bridgeTagEl);
@@ -311,7 +300,7 @@ export function createChatController({
       role === "ai"
         ? (() => {
             const el = document.createElement("div");
-            el.className = "tool-trace hidden";
+            el.className = "stack";
             msgEl.appendChild(el);
             return el;
           })()
@@ -342,19 +331,18 @@ export function createChatController({
     }
 
     const sourcesEl = document.createElement("div");
-    sourcesEl.className = "source-chips hidden";
+    sourcesEl.className = "cluster";
     msgEl.appendChild(sourcesEl);
 
     const actionRowEl = document.createElement("div");
-    actionRowEl.className = "notice-actions hidden";
+    actionRowEl.className = "cluster";
     msgEl.appendChild(actionRowEl);
 
     let rawText = text;
     const footerEl = document.createElement("div");
-    footerEl.className = "msg-footer";
+    footerEl.className = "bar";
 
-    const metaEl = document.createElement("span");
-    metaEl.className = "msg-meta";
+    const metaEl = document.createElement("small");
     metaEl.textContent = meta;
     footerEl.appendChild(metaEl);
 
@@ -362,7 +350,7 @@ export function createChatController({
     if (showCopy) {
       copyBtn = document.createElement("button");
       copyBtn.type = "button";
-      copyBtn.className = "copy-btn";
+      copyBtn.className = "ui-button copy-btn";
       copyBtn.textContent = "Copy";
       copyBtn.onclick = async () => {
         try {
@@ -403,7 +391,7 @@ export function createChatController({
         msgEl.classList.remove("gemma", "zero-token");
         msgEl.classList.add("error");
         if (badgeEl) {
-          badgeEl.className = "msg-kind-badge is-error";
+          badgeEl.className = "ui-badge is-danger";
           badgeEl.textContent = "Error";
         }
         copyBtn?.remove();
@@ -419,11 +407,10 @@ export function createChatController({
       },
       setSources(tabs = []) {
         sourcesEl.replaceChildren();
-        sourcesEl.classList.toggle("hidden", !tabs.length);
         for (const tab of tabs) {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = `source-chip${tab.isInactive ? " is-inactive" : ""}`;
+          btn.className = tab.isInactive ? "ui-badge" : "ui-badge is-zero";
           btn.textContent = tab.title;
           btn.title = tab.isInactive
             ? `Focus & reload inactive tab: ${tab.title}`
@@ -440,11 +427,10 @@ export function createChatController({
         }
         scrollFeedToBottom();
       },
-      addActionButton(label, onClick, variant = "btn-zero") {
-        actionRowEl.classList.remove("hidden");
+      addActionButton(label, onClick, variant = "is-zero") {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `btn btn-compact ${variant}`;
+        btn.className = `ui-button ${variant}`;
         btn.textContent = label;
         btn.onclick = async () => {
           btn.disabled = true;
@@ -460,15 +446,14 @@ export function createChatController({
       },
       addToolStep(toolName, args) {
         if (!traceEl) return null;
-        traceEl.classList.remove("hidden");
 
         const details = document.createElement("details");
-        details.className = "tool-step";
+        details.className = "ui-panel";
 
         const summary = document.createElement("summary");
         const iconSpan = document.createElement("span");
         iconSpan.className = "tool-icon";
-        iconSpan.appendChild(createIcon("spinner", "icon icon-xs icon-spin"));
+        iconSpan.appendChild(createIcon("spinner"));
         const nameSpan = document.createElement("span");
         nameSpan.className = "tool-name";
         nameSpan.textContent = toolName;
@@ -487,15 +472,13 @@ export function createChatController({
           finish({ ok, found = true, summary: summaryText, data, error }) {
             if (!ok || error) {
               details.classList.add("is-err");
-              iconSpan.replaceChildren(createIcon("close", "icon icon-xs"));
+              iconSpan.replaceChildren(createIcon("close"));
               resultSpan.textContent = error || summaryText || "error";
               pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nerror: ${error || summaryText}`;
               return;
             }
             details.classList.add(found ? "is-ok" : "is-empty");
-            iconSpan.replaceChildren(
-              createIcon(found ? "check" : "circle", "icon icon-xs"),
-            );
+            iconSpan.replaceChildren(createIcon(found ? "check" : "circle"));
             resultSpan.textContent = summaryText || "ok";
             pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nresult: ${JSON.stringify({ ok, found, summary: summaryText, data }, null, 2)}`;
           },
@@ -508,10 +491,9 @@ export function createChatController({
       ) {
         return new Promise((resolve) => {
           const host = traceEl || bodyEl;
-          traceEl?.classList.remove("hidden");
 
           const card = document.createElement("div");
-          card.className = "confirm-card";
+          card.className = "ui-panel stack";
           const titleEl = document.createElement("div");
           titleEl.className = "confirm-title";
           titleEl.textContent = title;
@@ -529,14 +511,14 @@ export function createChatController({
           }
 
           const actions = document.createElement("div");
-          actions.className = "confirm-actions";
+          actions.className = "cluster";
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
-          cancelBtn.className = "btn btn-compact";
+          cancelBtn.className = "ui-button";
           cancelBtn.textContent = "Cancel";
           const okBtn = document.createElement("button");
           okBtn.type = "button";
-          okBtn.className = `btn btn-compact ${danger ? "btn-danger" : "btn-zero"}`;
+          okBtn.className = `ui-button ${danger ? "is-danger" : "is-zero"}`;
           okBtn.textContent = confirmLabel;
 
           const settle = (approved) => {
@@ -626,10 +608,9 @@ export function createChatController({
 
   function renderAttachedChips() {
     attachedChipsEl.replaceChildren();
-    attachedChipsEl.classList.toggle("hidden", !attachedTabs.size);
     for (const tab of attachedTabs.values()) {
       const chip = document.createElement("span");
-      chip.className = "tab-chip";
+      chip.className = "ui-badge is-mode";
 
       const label = document.createElement("span");
       label.textContent = `@${tab.title}`;
@@ -778,7 +759,11 @@ export function createChatController({
         onClear: null,
       };
     }
-    if (effective === "prompt" && mode === "rewrite" && composerInput.value.trim()) {
+    if (
+      effective === "prompt" &&
+      mode === "rewrite" &&
+      composerInput.value.trim()
+    ) {
       return { label: "Typed text", isOverride: false, onClear: null };
     }
     return {
@@ -790,9 +775,7 @@ export function createChatController({
 
   function syncChatTogglesUI() {
     const info = llm.getSessionInfo();
-    toolsToggleBtn.classList.toggle("is-on", info.agentEnabled);
     toolsToggleBtn.setAttribute("aria-pressed", String(info.agentEnabled));
-    greedyToggleBtn.classList.toggle("is-on", info.mtpEnabled);
     greedyToggleBtn.setAttribute("aria-pressed", String(info.mtpEnabled));
   }
 
@@ -802,7 +785,6 @@ export function createChatController({
 
     unifiedConsole.dataset.mode = mode;
     unifiedConsole.dataset.busy = String(isBusy);
-    unifiedConsole.dataset.optionsOpen = String(modeOptionsOpen);
     document.documentElement.dataset.generating = String(isBusy);
     modeOptionsDrawer.classList.toggle("hidden", !modeOptionsOpen);
 
@@ -819,14 +801,14 @@ export function createChatController({
 
     const ctx = resolveContextState();
     contextTriggerLabel.textContent = ctx.label;
-    contextTrigger.classList.toggle("is-override", ctx.isOverride);
+    contextTrigger.classList.toggle("is-mode", ctx.isOverride);
     contextClearBtn.classList.toggle("hidden", !ctx.isOverride);
     clearSourceAction = ctx.onClear;
 
     for (const btn of scopeButtons) {
       const s = btn.dataset.contextScope;
       btn.classList.toggle("hidden", !cfg.scopes.includes(s));
-      btn.classList.toggle("is-active", !ctx.isOverride && scope === s);
+      btn.classList.toggle("is-mode", !ctx.isOverride && scope === s);
       if (s === "group") {
         const inGroup = activeTabState.groupId > -1;
         btn.disabled = !inGroup;
@@ -842,12 +824,10 @@ export function createChatController({
     if (emptyHint) emptyHint.textContent = cfg.emptyHint;
 
     const label = activeAbortController ? "Stop" : cfg.cta;
-    runBtn.classList.toggle("is-stop", Boolean(activeAbortController));
+    runBtn.classList.toggle("is-danger", Boolean(activeAbortController));
     runBtn.setAttribute("aria-label", label);
     runBtn.title = label;
-    runBtn.replaceChildren(
-      createIcon(activeAbortController ? "stop" : "send", "icon icon-sm"),
-    );
+    runBtn.replaceChildren(createIcon(activeAbortController ? "stop" : "send"));
   }
 
   function setBusy(busy) {
@@ -919,8 +899,8 @@ export function createChatController({
     mentionList.replaceChildren();
 
     if (!mentionState.items.length) {
-      const empty = document.createElement("div");
-      empty.className = "mention-empty";
+      const empty = document.createElement("small");
+      empty.className = "truncate";
       empty.textContent = "No matching open tabs.";
       mentionList.appendChild(empty);
       return;
@@ -932,12 +912,12 @@ export function createChatController({
       btn.type = "button";
       btn.role = "option";
       const isSelected = idx === mentionState.selectedIndex;
-      btn.className = `mention-item${isSelected ? " is-selected" : ""}`;
+      btn.className = `ui-panel stack mention-item${isSelected ? " is-selected" : ""}`;
       btn.setAttribute("aria-selected", String(isSelected));
       if (isSelected) activeEl = btn;
 
       const top = document.createElement("div");
-      top.className = "mention-item-top";
+      top.className = "bar";
 
       const titleSpan = document.createElement("span");
       titleSpan.className = "mention-title";
@@ -946,7 +926,7 @@ export function createChatController({
 
       if (item.isInactive || item.semanticScore) {
         const b = document.createElement("span");
-        b.className = `badge ${item.isInactive ? "is-warn" : "is-zero"}`;
+        b.className = `ui-badge ${item.isInactive ? "is-warn" : "is-zero"}`;
         b.textContent = item.isInactive
           ? "inactive"
           : `semantic ${item.semanticScore}`;
@@ -1078,7 +1058,9 @@ export function createChatController({
   }
 
   async function readSingleTabText(tabId, query, maxChars) {
-    const [read] = await readMultipleTabs([tabId], { maxCharsPerTab: maxChars });
+    const [read] = await readMultipleTabs([tabId], {
+      maxCharsPerTab: maxChars,
+    });
     if (read?.isInactive) {
       const [cached] = await getTabTopChunks({
         tabIds: [tabId],
@@ -1256,7 +1238,9 @@ export function createChatController({
         const contextBlocks = [];
 
         if (attachedSnapshot.length) {
-          setStatus(`Pulling top chunks from ${attachedSnapshot.length} tab(s)…`);
+          setStatus(
+            `Pulling top chunks from ${attachedSnapshot.length} tab(s)…`,
+          );
           const chunkResults = await getTabTopChunks({
             tabIds: attachedSnapshot.map((t) => t.tabId),
             query: cleanPrompt,
@@ -1705,9 +1689,7 @@ export function createChatController({
         } else {
           aiMsg.setBridged(anyBridged);
           aiMsg.setSources(sourceChips);
-          aiMsg.setMeta(
-            `Map-Reduce (${sections.length} tabs) · 0 chat tokens`,
-          );
+          aiMsg.setMeta(`Map-Reduce (${sections.length} tabs) · 0 chat tokens`);
         }
       });
       return;
@@ -1923,7 +1905,6 @@ export function createChatController({
       captureAbortBtn.disabled = false;
       captureAbortBtn.textContent = "Stop";
       captureAbortBtn.classList.remove("hidden");
-      syncStatusRow();
       try {
         const asset = await captureFullPageAsset({
           onStatus: (m) => setStatus(m),
@@ -2104,7 +2085,6 @@ export function createChatController({
 
     guardedTransition(() => {
       chatFeed.replaceChildren(emptyState);
-      emptyState.classList.remove("hidden");
       setStatus("");
       updateComposerUI();
     });

@@ -124,9 +124,7 @@ export function buildToolError(call, errorMessage) {
 
 async function createModelWithSampling(baseOpts, useMtp) {
   if (typeof globalThis.LanguageModel === "undefined") {
-    throw new Error(
-      "LanguageModel API is unavailable in this Chrome profile.",
-    );
+    throw new Error("LanguageModel API is unavailable in this Chrome profile.");
   }
 
   if (!useMtp) {
@@ -334,76 +332,78 @@ export function createLlmController({
       const initialPrompts = buildInitialPrompts(useAgent);
 
       try {
-      if (useAgent && tools.length) {
-        const createAgentSession = async (includeImage) => {
-          const expectedInputs =
-            includeImage ?
-              [
-                { type: "text", languages: ["en"] },
-                { type: "image" },
-                { type: "tool-response" },
-              ]
-            : [{ type: "text", languages: ["en"] }, { type: "tool-response" }];
+        if (useAgent && tools.length) {
+          const createAgentSession = async (includeImage) => {
+            const expectedInputs = includeImage
+              ? [
+                  { type: "text", languages: ["en"] },
+                  { type: "image" },
+                  { type: "tool-response" },
+                ]
+              : [
+                  { type: "text", languages: ["en"] },
+                  { type: "tool-response" },
+                ];
 
-          return createModelWithSampling(
+            return createModelWithSampling(
+              {
+                initialPrompts,
+                tools,
+                expectedInputs,
+                expectedOutputs: [
+                  { type: "text", languages: ["en"] },
+                  { type: "tool-call" },
+                ],
+              },
+              state.mtpEnabled,
+            );
+          };
+
+          try {
+            session = await createAgentSession(true);
+            sessionConfig = {
+              agent: true,
+              supportsImage: true,
+              mtp: state.mtpEnabled,
+            };
+          } catch (err) {
+            if (!needsImage) {
+              console.warn(
+                "[LLM] Retrying agent session without image modality:",
+                err,
+              );
+              session = await createAgentSession(false);
+              sessionConfig = {
+                agent: true,
+                supportsImage: false,
+                mtp: state.mtpEnabled,
+              };
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          session = await createModelWithSampling(
             {
               initialPrompts,
-              tools,
-              expectedInputs,
-              expectedOutputs: [
+              expectedInputs: [
                 { type: "text", languages: ["en"] },
-                { type: "tool-call" },
+                { type: "image" },
               ],
+              expectedOutputs: [{ type: "text", languages: ["en"] }],
             },
             state.mtpEnabled,
           );
-        };
-
-        try {
-          session = await createAgentSession(true);
           sessionConfig = {
-            agent: true,
+            agent: false,
             supportsImage: true,
             mtp: state.mtpEnabled,
           };
-        } catch (err) {
-          if (!needsImage) {
-            console.warn(
-              "[LLM] Retrying agent session without image modality:",
-              err,
-            );
-            session = await createAgentSession(false);
-            sessionConfig = {
-              agent: true,
-              supportsImage: false,
-              mtp: state.mtpEnabled,
-            };
-          } else {
-            throw err;
-          }
         }
-      } else {
-        session = await createModelWithSampling(
-          {
-            initialPrompts,
-            expectedInputs: [
-              { type: "text", languages: ["en"] },
-              { type: "image" },
-            ],
-            expectedOutputs: [{ type: "text", languages: ["en"] }],
-          },
-          state.mtpEnabled,
-        );
-        sessionConfig = {
-          agent: false,
-          supportsImage: true,
-          mtp: state.mtpEnabled,
-        };
-      }
 
-      pendingCompactedRebuild = false;
-      markLanguageModelWorked();
-      return session;
+        pendingCompactedRebuild = false;
+        markLanguageModelWorked();
+        return session;
       } catch (err) {
         throw await maybeWrapCrashBreaker(err);
       }
@@ -500,7 +500,12 @@ export function createLlmController({
     confirmAction = null,
   }) {
     if (signal?.aborted) {
-      return { text: "", aborted: true, toolCallsExecuted: 0, quota: getQuota() };
+      return {
+        text: "",
+        aborted: true,
+        toolCallsExecuted: 0,
+        quota: getQuota(),
+      };
     }
 
     // Compact before starting the turn if we're already over the 75% threshold
@@ -578,14 +583,14 @@ export function createLlmController({
             toolLogNotes.push(`${call.name}: ${summaryText}`);
 
             const serialized =
-              typeof envelope?.modelText === "string" ?
-                envelope.modelText
-              : JSON.stringify({
-                  ok: envelope?.ok !== false,
-                  found: envelope?.found !== false,
-                  summary: summaryText,
-                  data: envelope?.data ?? null,
-                });
+              typeof envelope?.modelText === "string"
+                ? envelope.modelText
+                : JSON.stringify({
+                    ok: envelope?.ok !== false,
+                    found: envelope?.found !== false,
+                    summary: summaryText,
+                    data: envelope?.data ?? null,
+                  });
 
             toolResponseParts.push({
               type: "tool-response",
@@ -620,9 +625,8 @@ export function createLlmController({
             userSummaryText ||
             (typeof payload === "string" ? payload : "[multimodal request]"),
         });
-        const assistantHistoryText =
-          toolLogNotes.length ?
-            `[Tools: ${toolLogNotes.join("; ")}]\n${fullText}`
+        const assistantHistoryText = toolLogNotes.length
+          ? `[Tools: ${toolLogNotes.join("; ")}]\n${fullText}`
           : fullText;
         conversationTurns.push({
           role: "assistant",

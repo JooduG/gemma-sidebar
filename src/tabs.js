@@ -89,7 +89,11 @@ export async function listTabsAndGroups({
 
 // ---------- All-Frame Page Text & Selection Readers ----------
 
-export async function getTabTextById(tabId, maxChars = 10000, prefetchedTab = null) {
+export async function getTabTextById(
+  tabId,
+  maxChars = 10000,
+  prefetchedTab = null,
+) {
   const tab = prefetchedTab || (await getTabById(tabId));
   if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
     return "";
@@ -105,9 +109,7 @@ export async function getTabTextById(tabId, maxChars = 10000, prefetchedTab = nu
 
     const ordered = [...results]
       .sort((a, b) =>
-        a.frameId === 0 ? -1
-        : b.frameId === 0 ? 1
-        : a.frameId - b.frameId,
+        a.frameId === 0 ? -1 : b.frameId === 0 ? 1 : a.frameId - b.frameId,
       )
       .map((entry) => entry.result)
       .filter(Boolean);
@@ -316,7 +318,9 @@ export async function closeTabs(tabIds) {
   };
 }
 
-export async function findExactDuplicateTabs({ currentWindowOnly = true } = {}) {
+export async function findExactDuplicateTabs({
+  currentWindowOnly = true,
+} = {}) {
   const tabs = await chrome.tabs.query(
     currentWindowOnly ? { currentWindow: true } : {},
   );
@@ -402,9 +406,8 @@ export async function searchBookmarks({ query = "", limit = 15 } = {}) {
   const q = String(query || "").trim();
   const cap = Math.max(1, Math.min(25, Number(limit) || 15));
 
-  const raw =
-    q ?
-      await chrome.bookmarks.search(q)
+  const raw = q
+    ? await chrome.bookmarks.search(q)
     : await chrome.bookmarks.getRecent(cap);
 
   const bookmarks = raw

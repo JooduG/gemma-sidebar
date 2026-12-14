@@ -24,11 +24,13 @@
   --type-heading-font-size: 1rem;
   --type-heading-font-weight: 600;
   --type-heading-line-height: 1.5;
-  --type-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --type-body-font-family:
+    "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --type-body-font-size: 0.875rem;
   --type-body-font-weight: 400;
   --type-body-line-height: 1.5;
-  --type-body-font-feature-settings: "cv02", "cv03", "cv04", "cv05", "cv06", "cv08", "dlig", "tnum";
+  --type-body-font-feature-settings:
+    "cv02", "cv03", "cv04", "cv05", "cv06", "cv08", "dlig", "tnum";
   --type-label-font-family: "JetBrains Mono", ui-monospace, consolas, monospace;
   --type-label-font-size: 0.75rem;
   --type-label-font-weight: 700;
@@ -48,9 +50,9 @@
 
 .ui-panel {
   padding: var(--spacing-standard);
+  color: var(--color-frisk);
   background: var(--color-chalk);
   border-radius: var(--rounded-standard);
-  box-shadow: 0 0.75rem 2rem color-mix(in oklch, var(--color-bg-1) 72%, transparent);
 }
 
 .ui-input {
@@ -61,7 +63,7 @@
   font-feature-settings: var(--type-body-font-feature-settings);
   line-height: var(--type-body-line-height);
   color: var(--color-frisk);
-  background: var(--color-chalk);
+  background: var(--color-gunmetal);
   border-radius: var(--rounded-sharp);
 }
 
@@ -74,9 +76,8 @@
   color: var(--color-frisk);
   text-transform: var(--type-label-text-transform);
   letter-spacing: var(--type-label-letter-spacing);
-  background: var(--color-chalk);
+  background: var(--color-gunmetal);
   border-radius: var(--rounded-pill);
-  transition: var(--motion-fast-duration) var(--motion-fast-easing);
 }
 
 .ui-badge {
@@ -85,9 +86,9 @@
   font-size: var(--type-label-font-size);
   font-weight: var(--type-label-font-weight);
   line-height: var(--type-label-line-height);
-  color: var(--color-frozen);
+  color: var(--color-frisk);
   text-transform: var(--type-label-text-transform);
   letter-spacing: var(--type-label-letter-spacing);
-  background: var(--color-chalk);
+  background: var(--color-gunmetal);
   border-radius: var(--rounded-pill);
 }

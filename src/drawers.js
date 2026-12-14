@@ -38,8 +38,7 @@ const GROUP_COLOR_PALETTE = [...VALID_GROUP_COLORS].filter((c) => c !== "grey");
 export function createControlsDrawer({ llm, chat }) {
   const ctxLabel = document.getElementById("ctxLabel");
   const ctxCompactedTag = document.getElementById("ctxCompactedTag");
-  const ctxBarFill = document.getElementById("ctxBarFill");
-  const mcpIndicator = document.getElementById("mcpIndicator");
+  const ctxBar = document.getElementById("ctxBar");
   const clearChatBtn = document.getElementById("clearChatBtn");
   const controlsToggleBtn = document.getElementById("controlsToggleBtn");
   const controlsCloseBtn = document.getElementById("controlsCloseBtn");
@@ -72,12 +71,7 @@ export function createControlsDrawer({ llm, chat }) {
     const ratio = maxQuota > 0 ? Math.min(1, usage / maxQuota) : 0;
 
     ctxLabel.textContent = `Ctx ${formatTokenCount(usage)} / ${formatTokenCount(maxQuota)}`;
-    ctxBarFill.style.width = `${Math.round(ratio * 100)}%`;
-    ctxBarFill.classList.toggle(
-      "is-warn",
-      ratio >= 0.6 && ratio < LLM_COMPACTION_THRESHOLD,
-    );
-    ctxBarFill.classList.toggle("is-high", ratio >= LLM_COMPACTION_THRESHOLD);
+    ctxBar.value = ratio;
     ctxCompactedTag.classList.toggle("hidden", !info.compacted);
   }
 
@@ -102,9 +96,6 @@ export function createControlsDrawer({ llm, chat }) {
     setSheetOpen(controlsDrawer.classList.contains("hidden"));
   });
   controlsCloseBtn?.addEventListener("click", () => closeSheet());
-  mcpIndicator?.addEventListener("click", () => {
-    setSheetOpen(controlsDrawer.classList.contains("hidden"));
-  });
 
   // ---------- Tabs Section ----------
 
@@ -146,26 +137,32 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   syncTabsBtn.onclick = () =>
-    runDrawerTask(syncTabsBtn, "Syncing open tabs & WebMCP tools…", async () => {
-      const res = await syncTabsAndWebMcp({ currentWindowOnly: false });
-      const webMcpTabCount = allWebMcp.tabsWithTools.length;
-      const webMcpToolCount = allWebMcp.tabsWithTools.reduce(
-        (sum, entry) => sum + entry.toolCount,
-        0,
-      );
-      const parts = [
-        `${res.newlyIndexed} newly indexed`,
-        `${res.reusedCache} fresh`,
-        ...(res.inactiveWithCache ? [`${res.inactiveWithCache} inactive (cached)`] : []),
-        ...(res.prunedStale ? [`${res.prunedStale} closed pruned`] : []),
-        `${webMcpToolCount} WebMCP tool${webMcpToolCount === 1 ? "" : "s"} (${webMcpTabCount} tab${webMcpTabCount === 1 ? "" : "s"})`,
-      ];
-      closeSheet();
-      chat.postZeroTokenCard({
-        badge: "Tabs · Synced",
-        markdown: `**Open tabs & WebMCP synced** (\`${res.embeddingSpace}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
-      });
-    });
+    runDrawerTask(
+      syncTabsBtn,
+      "Syncing open tabs & WebMCP tools…",
+      async () => {
+        const res = await syncTabsAndWebMcp({ currentWindowOnly: false });
+        const webMcpTabCount = allWebMcp.tabsWithTools.length;
+        const webMcpToolCount = allWebMcp.tabsWithTools.reduce(
+          (sum, entry) => sum + entry.toolCount,
+          0,
+        );
+        const parts = [
+          `${res.newlyIndexed} newly indexed`,
+          `${res.reusedCache} fresh`,
+          ...(res.inactiveWithCache
+            ? [`${res.inactiveWithCache} inactive (cached)`]
+            : []),
+          ...(res.prunedStale ? [`${res.prunedStale} closed pruned`] : []),
+          `${webMcpToolCount} WebMCP tool${webMcpToolCount === 1 ? "" : "s"} (${webMcpTabCount} tab${webMcpTabCount === 1 ? "" : "s"})`,
+        ];
+        closeSheet();
+        chat.postZeroTokenCard({
+          badge: "Tabs · Synced",
+          markdown: `**Open tabs & WebMCP synced** (\`${res.embeddingSpace}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
+        });
+      },
+    );
 
   autoGroupBtn.onclick = () =>
     runDrawerTask(autoGroupBtn, "Syncing & clustering open tabs…", async () => {
@@ -309,9 +306,6 @@ export function createControlsDrawer({ llm, chat }) {
       0,
     );
     const badgeCount = Math.max(activeTools.length, totalAcrossTabs);
-
-    mcpIndicator.textContent = `WebMCP ${badgeCount}`;
-    mcpIndicator.classList.toggle("has-tools", badgeCount > 0);
     webMcpDrawerBadge.textContent = String(badgeCount);
 
     webMcpDemoBtn.textContent = activeWebMcp.demoActive
@@ -327,7 +321,7 @@ export function createControlsDrawer({ llm, chat }) {
         item.className = "webmcp-item";
 
         const top = document.createElement("div");
-        top.className = "webmcp-item-top";
+        top.className = "bar";
 
         const name = document.createElement("span");
         name.className = "webmcp-item-name";
@@ -335,11 +329,11 @@ export function createControlsDrawer({ llm, chat }) {
 
         const a = tool.annotations || {};
         const hintBadge = document.createElement("span");
-        hintBadge.className = `badge ${
+        hintBadge.className = `ui-badge ${
           a.consequentialHint
             ? "is-danger"
             : a.readOnlyHint
-              ? "is-native"
+              ? "is-zero"
               : "is-warn"
         }`;
         hintBadge.textContent = a.consequentialHint
@@ -351,8 +345,7 @@ export function createControlsDrawer({ llm, chat }) {
         top.append(name, hintBadge);
         item.appendChild(top);
         if (tool.description) {
-          const desc = document.createElement("div");
-          desc.className = "webmcp-item-desc";
+          const desc = document.createElement("small");
           desc.textContent = truncate(tool.description, 110);
           item.appendChild(desc);
         }
@@ -366,24 +359,22 @@ export function createControlsDrawer({ llm, chat }) {
     for (const entry of otherTabs) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "webmcp-tab-btn";
+      btn.className = "ui-panel stack webmcp-tab-btn";
       btn.title = `Focus tab: ${entry.title}`;
 
       const top = document.createElement("div");
-      top.className = "webmcp-item-top";
+      top.className = "bar";
 
-      const title = document.createElement("span");
-      title.className = "webmcp-tab-title";
+      const title = document.createElement("strong");
       title.textContent = truncate(entry.title, 44);
 
       const countBadge = document.createElement("span");
-      countBadge.className = "badge is-zero";
+      countBadge.className = "ui-badge is-zero";
       countBadge.textContent = `${entry.toolCount} tool${entry.toolCount === 1 ? "" : "s"}`;
 
       top.append(title, countBadge);
 
-      const names = document.createElement("div");
-      names.className = "webmcp-item-desc";
+      const names = document.createElement("small");
       names.textContent = entry.tools.map((t) => t.name).join(", ");
 
       btn.append(top, names);

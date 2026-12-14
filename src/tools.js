@@ -298,7 +298,10 @@ export async function executeTool(
       case "search_memory": {
         const query = String(args.query || "").trim();
         if (!query) {
-          return toolError("missing query", "Missing 'query' for search_memory.");
+          return toolError(
+            "missing query",
+            "Missing 'query' for search_memory.",
+          );
         }
 
         const scope = ["all", "tabs", "bookmarks", "history"].includes(

@@ -11,7 +11,9 @@ import {
 import { runDedicatedTask } from "../src/writing.js";
 
 test("webmcp: normalizeSchema, validateAgainstOutputSchema, and spotlightUntrusted", () => {
-  const schema = normalizeSchema('{"$schema":"x","properties":{"q":{"type":"string"}}}');
+  const schema = normalizeSchema(
+    '{"$schema":"x","properties":{"q":{"type":"string"}}}',
+  );
   assert.equal(schema.type, "object");
   assert.equal(schema.$schema, undefined);
   assert.ok(schema.properties.q);
@@ -36,7 +38,12 @@ test("webmcp: executeWebMcpTool is fail-closed (always confirms & always spotlig
   globalThis.chrome = {
     tabs: {
       async get(id) {
-        return { id, url: "https://example.com", title: "Example", active: true };
+        return {
+          id,
+          url: "https://example.com",
+          title: "Example",
+          active: true,
+        };
       },
     },
     scripting: {
@@ -109,8 +116,16 @@ test("llm: omits null signal, coalesces ensureSession, and replays history on re
     ctrl.setAgentEnabled(false);
     await ctrl.runTurn({ payload: "follow up" });
     assert.equal(createCalls, 2);
-    assert.ok(lastInitialPrompts.some((p) => p.role === "user" && p.content === "hello"));
-    assert.ok(lastInitialPrompts.some((p) => p.role === "assistant" && p.content === "hi"));
+    assert.ok(
+      lastInitialPrompts.some(
+        (p) => p.role === "user" && p.content === "hello",
+      ),
+    );
+    assert.ok(
+      lastInitialPrompts.some(
+        (p) => p.role === "assistant" && p.content === "hi",
+      ),
+    );
   } finally {
     globalThis.LanguageModel = origLM;
   }
@@ -199,7 +214,12 @@ test("tools: read_tabs mode='raw' returns raw tabs instead of falling through to
         ];
       },
       async get(id) {
-        return { id, url: "https://example.com", title: "Example", active: true };
+        return {
+          id,
+          url: "https://example.com",
+          title: "Example",
+          active: true,
+        };
       },
     },
     scripting: {

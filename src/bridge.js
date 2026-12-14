@@ -122,9 +122,9 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
     return {
       lang: isSwedish ? "sv" : top.detectedLanguage || "en",
       confidence: Number(
-        (isSwedish ?
-          svConf || top.confidence || 0
-        : top.confidence || 0
+        (isSwedish
+          ? svConf || top.confidence || 0
+          : top.confidence || 0
         ).toFixed(2),
       ),
       isSwedish,
@@ -242,8 +242,8 @@ async function runTranslatePiece(translator, piece, signal = null) {
     throw new DOMException("Aborted", "AbortError");
   }
   try {
-    return signal ?
-        await translator.translate(piece, { signal })
+    return signal
+      ? await translator.translate(piece, { signal })
       : await translator.translate(piece);
   } catch (err) {
     if (err?.name === "TypeError" && signal) {
@@ -330,7 +330,10 @@ export async function translateText(
 
   const flushProse = async () => {
     if (!proseBuffer.length) return;
-    const batches = batchLines(proseBuffer.join("\n"), MAX_TRANSLATE_BATCH_CHARS);
+    const batches = batchLines(
+      proseBuffer.join("\n"),
+      MAX_TRANSLATE_BATCH_CHARS,
+    );
     proseBuffer = [];
     for (const batch of batches) {
       const translated = tidyTranslatedMarkdown(
@@ -367,9 +370,8 @@ export async function translateText(
     if (mdPrefixMatch) {
       await flushProse();
       const [, prefix, body] = mdPrefixMatch;
-      const translatedBody =
-        body.trim() ?
-          tidyTranslatedMarkdown(
+      const translatedBody = body.trim()
+        ? tidyTranslatedMarkdown(
             await runTranslatePiece(translator, body, signal),
           )
         : body;

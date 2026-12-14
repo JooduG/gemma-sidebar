@@ -58,28 +58,27 @@ motion:
     timingFunction: "cubic-bezier(0.32, 0.72, 0, 1)"
 components:
   panel:
-    background: "{colors.chalk}"
-    borderRadius: "{rounded.standard}"
+    backgroundColor: "{colors.chalk}"
+    textColor: "{colors.frisk}"
+    rounded: "{rounded.standard}"
     padding: "{spacing.standard}"
-    boxShadow: "0 0.75rem 2rem color-mix(in oklch, {colors.bg-1} 72%, transparent)"
   input:
-    background: "{colors.chalk}"
-    color: "{colors.frisk}"
+    backgroundColor: "{colors.gunmetal}"
+    textColor: "{colors.frisk}"
     typography: "{typography.body}"
-    borderRadius: "{rounded.sharp}"
+    rounded: "{rounded.sharp}"
     padding: "{spacing.tight}"
   button:
-    background: "{colors.chalk}"
-    color: "{colors.frisk}"
+    backgroundColor: "{colors.gunmetal}"
+    textColor: "{colors.frisk}"
     typography: "{typography.label}"
-    borderRadius: "{rounded.pill}"
+    rounded: "{rounded.pill}"
     padding: "{spacing.tight}"
-    transition: "{motion.fast}"
   badge:
-    background: "{colors.chalk}"
-    color: "{colors.frozen}"
+    backgroundColor: "{colors.gunmetal}"
+    textColor: "{colors.frisk}"
     typography: "{typography.label}"
-    borderRadius: "{rounded.pill}"
+    rounded: "{rounded.pill}"
     padding: "{spacing.tight}"
 ---
 
@@ -93,12 +92,12 @@ Varde is a matte-obsidian edge-to-edge Chrome side panel built on native Chromiu
 
 ## Typography
 
-| Role | Token | Job |
-| :--- | :--- | :--- |
-| Heading | `{typography.heading}` | Section and panel titles |
-| Body | `{typography.body}` | Prose, AI Markdown, composer input |
-| Label | `{typography.label}` | Uppercase badges, tabs, eyebrows |
-| Mono | `{typography.mono}` | Telemetry, code, diffs, timestamps |
+| Role    | Token                  | Job                                |
+| :------ | :--------------------- | :--------------------------------- |
+| Heading | `{typography.heading}` | Section and panel titles           |
+| Body    | `{typography.body}`    | Prose, AI Markdown, composer input |
+| Label   | `{typography.label}`   | Uppercase badges, tabs, eyebrows   |
+| Mono    | `{typography.mono}`    | Telemetry, code, diffs, timestamps |
 
 ## Layout
 
@@ -115,3 +114,4 @@ Varde is a matte-obsidian edge-to-edge Chrome side panel built on native Chromiu
 - **Do**: Lighten `:hover` surfaces via `color-mix()` and highlight `:focus-visible` rings with `{colors.blue}`.
 - **Don't**: Paint pure `#000` shadows or wrap nested list/trace rows in bordered mini-cards.
 - **Don't**: Use `ease-in` curves or bouncy overshoots.
+- **Don't**: Use `{colors.bg-1}`–`{colors.bg-4}` anywhere outside `body`'s background gradient.

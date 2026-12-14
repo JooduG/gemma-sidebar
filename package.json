@@ -1,5 +1,18 @@
 {
+  "type": "module",
+  "scripts": {
+    "sync:tokens": "node scripts/sync-tokens.mjs && stylelint --fix tokens.css",
+    "lint:design": "designmd lint DESIGN.md",
+    "lint:css": "stylelint panel.css tokens.css",
+    "lint:fix": "stylelint --fix panel.css tokens.css",
+    "format": "prettier --write panel.html panel.css tokens.css panel.js background.js \"src/*.js\" \"tests/*.js\" DESIGN.md",
+    "format:check": "prettier --check panel.html panel.css tokens.css panel.js background.js \"src/*.js\" \"tests/*.js\" DESIGN.md",
+    "test": "node --test tests/core.test.js tests/render.test.js tests/regression-guards.test.js",
+    "check": "npm run lint:design && npm run lint:css && npm run test",
+    "fix": "npm run sync:tokens && npm run format && npm run lint:fix && npm run test"
+  },
   "devDependencies": {
+    "@google/design.md": "^0.5.0",
     "cssnano": "^10.1.1",
     "postcss": "^8.5.35",
     "postcss-cli": "^12.0.0",

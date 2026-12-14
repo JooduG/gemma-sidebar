@@ -77,7 +77,11 @@ async function attachSelectionWatcher(tabId) {
         const teardown = () => {
           clearTimeout(debounceTimer);
           for (const ev of ["selectionchange", "mouseup", "keyup"]) {
-            document.removeEventListener(ev, schedulePush, ev !== "selectionchange");
+            document.removeEventListener(
+              ev,
+              schedulePush,
+              ev !== "selectionchange",
+            );
           }
           delete window.__gemmaSelectionWatcherInstalled;
         };
@@ -146,7 +150,11 @@ function refreshActivePanelState(tabId = null) {
 if (hasExtensionApis) {
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (msg?.type === "GEMMA_SELECTION_CHANGED" && sender.tab?.active) {
-      chat.applyLiveSelection(sender.tab, msg.text || "", Number(msg.length) || 0);
+      chat.applyLiveSelection(
+        sender.tab,
+        msg.text || "",
+        Number(msg.length) || 0,
+      );
     }
   });
 
