@@ -60,8 +60,8 @@ components:
   panel:
     backgroundColor: "{colors.chalk}"
     textColor: "{colors.frisk}"
-    rounded: "{rounded.standard}"
-    padding: "{spacing.standard}"
+    rounded: "{rounded.sharp}"
+    padding: "{spacing.tight}"
   input:
     backgroundColor: "{colors.gunmetal}"
     textColor: "{colors.frisk}"
@@ -84,8 +84,6 @@ components:
 
 # Varde Design System
 
-> "Depth is the ultimate luxury. Precision is the baseline of sovereignty."
-
 ## Overview
 
 Varde is a matte-obsidian edge-to-edge Chrome side panel built on native Chromium primitives (`appearance: base-select`, `details::details-content`, `[popover]`, `<dialog closedby="any">`, `commandfor`/`command`, `field-sizing: content`, View Transitions). `{colors.blue}` marks Chat (Gemma 4), `{colors.teal}` marks Summarize, `{colors.purple}` marks Write, and `{colors.pink}` marks Rewrite.
@@ -101,10 +99,9 @@ Varde is a matte-obsidian edge-to-edge Chrome side panel built on native Chromiu
 
 ## Layout
 
-- **Topbar**: Edge-to-edge compact header with context meter, `{components.badge}`, clear-chat, and workspace triggers.
-- **Feed**: Scrollable conversation stream (`{typography.body}`) with subtle `{colors.chalk}` AI bubbles, hover-only copy pills, and `{typography.mono}` code/trace blocks.
-- **Composer Dock**: Edge-to-edge bottom console with 4 mode tabs, pixel-locked `{components.input}` + unified Context/Capture popover, and primary CTA.
-- **Workspace Sheet & Lightbox**: Edge-to-edge native `<dialog closedby="any">` containers styled as `{components.panel}` with `{spacing.tight}` internal rhythm.
+- **Feed (`<main>`)**: Scrollable conversation stream (`{typography.body}`) with `{components.panel}` AI bubbles, hover-only copy actions, and `{typography.mono}` code/trace blocks.
+- **Console Footer (`<footer>`)**: RPGlitch-style `{components.panel}` console pill (upward-expanding non-modal Workspace drawer + borderless auto-growing `<textarea>`), roll-out mode options row (`{components.input}` + anchored `[popover]` context/capture menu), and bottom edge-to-edge mode tabs + `<meter>` telemetry bar.
+- **Lightbox (`<dialog closedby="any">`)**: Native top-layer capture inspector styled as `{components.panel}` with `{components.button}` actions.
 
 ## Do's and Don'ts
 

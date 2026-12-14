@@ -112,7 +112,7 @@ export function createLightbox(doc = document) {
       if (titleEl) titleEl.textContent = title;
       if (badgeEl) {
         badgeEl.textContent = badge;
-        badgeEl.classList.toggle("hidden", !badge);
+        badgeEl.hidden = !badge;
       }
       if (typeof dialog.showModal === "function") {
         if (!dialog.open) dialog.showModal();

@@ -49,10 +49,10 @@
 }
 
 .ui-panel {
-  padding: var(--spacing-standard);
+  padding: var(--spacing-tight);
   color: var(--color-frisk);
   background: var(--color-chalk);
-  border-radius: var(--rounded-standard);
+  border-radius: var(--rounded-sharp);
 }
 
 .ui-input {

@@ -50,8 +50,6 @@ const MODE_CONFIG = Object.freeze({
   chat: {
     cta: "Send",
     placeholder: "Ask Gemma 4… (@ tab, Ctrl+V image)",
-    emptyHint:
-      "Type @ to attach any open tab, or press Ctrl+V to stage a screenshot.",
     badgeClass: "is-gemma",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
@@ -59,7 +57,6 @@ const MODE_CONFIG = Object.freeze({
   summarize: {
     cta: "Summarize",
     placeholder: "Optional focus (e.g. dates & numbers)…",
-    emptyHint: "Summarize this tab, a group, @Tab, or a pasted screenshot.",
     badgeClass: "is-zero",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
@@ -67,7 +64,6 @@ const MODE_CONFIG = Object.freeze({
   write: {
     cta: "Write",
     placeholder: "What should Writer draft? (@ reference tab)",
-    emptyHint: "Draft text from a prompt, @Tab, selection, or screenshot.",
     badgeClass: "is-write",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
@@ -75,7 +71,6 @@ const MODE_CONFIG = Object.freeze({
   rewrite: {
     cta: "Rewrite",
     placeholder: "Paste text or optional rewrite note…",
-    emptyHint: "Rewrite typed text, a page selection, @Tab, or screenshot.",
     badgeClass: "is-rewrite",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
@@ -140,7 +135,6 @@ export function createChatController({
   const unifiedConsole = document.getElementById("unifiedConsole");
   const chatFeed = document.getElementById("chatFeed");
   const emptyState = document.getElementById("emptyState");
-  const emptyHint = document.getElementById("emptyHint");
 
   const captureTray = document.getElementById("captureTray");
   const captureThumbBtn = document.getElementById("captureThumbBtn");
@@ -263,11 +257,7 @@ export function createChatController({
     showCopy = role === "ai",
   }) {
     const msgEl = document.createElement("article");
-    const classes = ["msg", "ui-panel", "stack", role];
-    if (role === "ai") {
-      classes.push(engine === "zero-token" ? "zero-token" : "gemma");
-    }
-    msgEl.className = classes.join(" ");
+    msgEl.className = `msg ui-panel stack ${role}`;
 
     let badgeEl = null;
     let bridgeTagEl = null;
@@ -288,7 +278,8 @@ export function createChatController({
       headerEl.appendChild(badgeEl);
 
       bridgeTagEl = document.createElement("span");
-      bridgeTagEl.className = "ui-badge is-zero hidden";
+      bridgeTagEl.className = "ui-badge is-zero";
+      bridgeTagEl.hidden = true;
       bridgeTagEl.textContent = "sv↔en";
       bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
       headerEl.appendChild(bridgeTagEl);
@@ -388,7 +379,6 @@ export function createChatController({
       },
       setError(errText) {
         rawText = String(errText ?? "");
-        msgEl.classList.remove("gemma", "zero-token");
         msgEl.classList.add("error");
         if (badgeEl) {
           badgeEl.className = "ui-badge is-danger";
@@ -400,7 +390,7 @@ export function createChatController({
         scrollFeedToBottom();
       },
       setBridged(bridged) {
-        bridgeTagEl?.classList.toggle("hidden", !bridged);
+        if (bridgeTagEl) bridgeTagEl.hidden = !bridged;
       },
       setMeta(nextMeta) {
         metaEl.textContent = nextMeta || "";
@@ -448,20 +438,15 @@ export function createChatController({
         if (!traceEl) return null;
 
         const details = document.createElement("details");
-        details.className = "ui-panel";
 
         const summary = document.createElement("summary");
-        const iconSpan = document.createElement("span");
-        iconSpan.className = "tool-icon";
-        iconSpan.appendChild(createIcon("spinner"));
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "tool-name";
+        let iconEl = createIcon("spinner");
+        const nameSpan = document.createElement("strong");
         nameSpan.textContent = toolName;
         const resultSpan = document.createElement("span");
-        resultSpan.className = "tool-summary";
         resultSpan.textContent = "running…";
 
-        summary.append(iconSpan, nameSpan, resultSpan);
+        summary.append(iconEl, nameSpan, resultSpan);
         const pre = document.createElement("pre");
         pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
         details.append(summary, pre);
@@ -470,15 +455,20 @@ export function createChatController({
 
         return {
           finish({ ok, found = true, summary: summaryText, data, error }) {
+            const setIcon = (name) => {
+              const next = createIcon(name);
+              iconEl.replaceWith(next);
+              iconEl = next;
+            };
             if (!ok || error) {
               details.classList.add("is-err");
-              iconSpan.replaceChildren(createIcon("close"));
+              setIcon("close");
               resultSpan.textContent = error || summaryText || "error";
               pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nerror: ${error || summaryText}`;
               return;
             }
             details.classList.add(found ? "is-ok" : "is-empty");
-            iconSpan.replaceChildren(createIcon(found ? "check" : "circle"));
+            setIcon(found ? "check" : "circle");
             resultSpan.textContent = summaryText || "ok";
             pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nresult: ${JSON.stringify({ ok, found, summary: summaryText, data }, null, 2)}`;
           },
@@ -494,14 +484,12 @@ export function createChatController({
 
           const card = document.createElement("div");
           card.className = "ui-panel stack";
-          const titleEl = document.createElement("div");
-          titleEl.className = "confirm-title";
+          const titleEl = document.createElement("strong");
           titleEl.textContent = title;
           card.appendChild(titleEl);
 
           if (items.length) {
             const ul = document.createElement("ul");
-            ul.className = "confirm-list";
             for (const item of items) {
               const li = document.createElement("li");
               li.textContent = item;
@@ -786,7 +774,7 @@ export function createChatController({
     unifiedConsole.dataset.mode = mode;
     unifiedConsole.dataset.busy = String(isBusy);
     document.documentElement.dataset.generating = String(isBusy);
-    modeOptionsDrawer.classList.toggle("hidden", !modeOptionsOpen);
+    modeOptionsDrawer.hidden = !modeOptionsOpen;
 
     for (const btn of modeTabBtns) {
       const active = btn.dataset.mode === mode;
@@ -795,19 +783,19 @@ export function createChatController({
     }
 
     for (const [key, el] of Object.entries(controlsByMode)) {
-      el.classList.toggle("hidden", key !== mode);
+      el.hidden = key !== mode;
     }
     if (mode === "chat") syncChatTogglesUI();
 
     const ctx = resolveContextState();
     contextTriggerLabel.textContent = ctx.label;
     contextTrigger.classList.toggle("is-mode", ctx.isOverride);
-    contextClearBtn.classList.toggle("hidden", !ctx.isOverride);
+    contextClearBtn.hidden = !ctx.isOverride;
     clearSourceAction = ctx.onClear;
 
     for (const btn of scopeButtons) {
       const s = btn.dataset.contextScope;
-      btn.classList.toggle("hidden", !cfg.scopes.includes(s));
+      btn.hidden = !cfg.scopes.includes(s);
       btn.classList.toggle("is-mode", !ctx.isOverride && scope === s);
       if (s === "group") {
         const inGroup = activeTabState.groupId > -1;
@@ -821,7 +809,6 @@ export function createChatController({
     composerInput.placeholder = stagedCapture
       ? `Ask or ${mode} staged capture…`
       : cfg.placeholder;
-    if (emptyHint) emptyHint.textContent = cfg.emptyHint;
 
     const label = activeAbortController ? "Stop" : cfg.cta;
     runBtn.classList.toggle("is-danger", Boolean(activeAbortController));
@@ -869,10 +856,10 @@ export function createChatController({
 
   function renderCaptureTray() {
     if (!stagedCapture) {
-      captureTray.classList.add("hidden");
+      captureTray.hidden = true;
       return;
     }
-    captureTray.classList.remove("hidden");
+    captureTray.hidden = false;
     captureThumbImg.src = stagedCapture.objectUrl;
     captureTitle.textContent = `${stagedCapture.width}×${stagedCapture.height}px`;
   }
@@ -891,7 +878,7 @@ export function createChatController({
     mentionState.open = false;
     mentionState.items = [];
     mentionState.selectedIndex = 0;
-    mentionPopover.classList.add("hidden");
+    mentionPopover.hidden = true;
   }
 
   function renderMentionList(headerText = "Open tabs") {
@@ -919,8 +906,8 @@ export function createChatController({
       const top = document.createElement("div");
       top.className = "bar";
 
-      const titleSpan = document.createElement("span");
-      titleSpan.className = "mention-title";
+      const titleSpan = document.createElement("strong");
+      titleSpan.className = "truncate";
       titleSpan.textContent = item.title;
       top.appendChild(titleSpan);
 
@@ -933,8 +920,8 @@ export function createChatController({
         top.appendChild(b);
       }
 
-      const urlSpan = document.createElement("span");
-      urlSpan.className = "mention-url";
+      const urlSpan = document.createElement("small");
+      urlSpan.className = "truncate";
       urlSpan.textContent = item.url;
       btn.append(top, urlSpan);
       btn.onmousedown = (e) => {
@@ -994,7 +981,7 @@ export function createChatController({
         url: truncate(t.url || "", 70),
         isInactive: isTabInactive(t),
       }));
-    mentionPopover.classList.remove("hidden");
+    mentionPopover.hidden = false;
 
     if (mentionState.items.length || query.length < 2) {
       renderMentionList(query ? `Matching "${query}"` : "Open tabs");
@@ -1904,7 +1891,7 @@ export function createChatController({
       setBusy(true);
       captureAbortBtn.disabled = false;
       captureAbortBtn.textContent = "Stop";
-      captureAbortBtn.classList.remove("hidden");
+      captureAbortBtn.hidden = false;
       try {
         const asset = await captureFullPageAsset({
           onStatus: (m) => setStatus(m),
@@ -1921,7 +1908,7 @@ export function createChatController({
       } finally {
         activePickerCancel = null;
         activeStitchController = null;
-        captureAbortBtn.classList.add("hidden");
+        captureAbortBtn.hidden = true;
         setBusy(false);
         setStatus("");
       }

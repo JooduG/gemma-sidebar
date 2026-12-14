@@ -72,11 +72,11 @@ export function createControlsDrawer({ llm, chat }) {
 
     ctxLabel.textContent = `Ctx ${formatTokenCount(usage)} / ${formatTokenCount(maxQuota)}`;
     ctxBar.value = ratio;
-    ctxCompactedTag.classList.toggle("hidden", !info.compacted);
+    ctxCompactedTag.hidden = !info.compacted;
   }
 
   function setSheetOpen(open) {
-    controlsDrawer.classList.toggle("hidden", !open);
+    controlsDrawer.hidden = !open;
     controlsToggleBtn?.setAttribute("aria-expanded", String(open));
     if (open) {
       refreshIndexStats().catch(() => {});
@@ -93,7 +93,7 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   controlsToggleBtn?.addEventListener("click", () => {
-    setSheetOpen(controlsDrawer.classList.contains("hidden"));
+    setSheetOpen(controlsDrawer.hidden);
   });
   controlsCloseBtn?.addEventListener("click", () => closeSheet());
 
@@ -291,8 +291,7 @@ export function createControlsDrawer({ llm, chat }) {
   // ---------- Unified WebMCP Page Tools List ----------
 
   function makeNote(text) {
-    const el = document.createElement("div");
-    el.className = "webmcp-empty";
+    const el = document.createElement("small");
     el.textContent = text;
     return el;
   }
@@ -318,13 +317,12 @@ export function createControlsDrawer({ llm, chat }) {
     if (activeTools.length) {
       for (const tool of activeTools) {
         const item = document.createElement("div");
-        item.className = "webmcp-item";
+        item.className = "ui-panel stack";
 
         const top = document.createElement("div");
         top.className = "bar";
 
-        const name = document.createElement("span");
-        name.className = "webmcp-item-name";
+        const name = document.createElement("strong");
         name.textContent = tool.name;
 
         const a = tool.annotations || {};
@@ -359,7 +357,7 @@ export function createControlsDrawer({ llm, chat }) {
     for (const entry of otherTabs) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "ui-panel stack webmcp-tab-btn";
+      btn.className = "ui-panel stack";
       btn.title = `Focus tab: ${entry.title}`;
 
       const top = document.createElement("div");
@@ -411,7 +409,7 @@ export function createControlsDrawer({ llm, chat }) {
     }
 
     activeWebMcp = await discoverWebMcpTools(targetId);
-    if (scanAll || !controlsDrawer.classList.contains("hidden")) {
+    if (scanAll || !controlsDrawer.hidden) {
       allWebMcp = await discoverAllWebMcpTabs({ currentWindowOnly: false });
     }
     renderWebMcpSection();
