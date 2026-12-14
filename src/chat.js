@@ -855,7 +855,7 @@ export function createChatController({
       const q = turnResult.quota || llm.getQuota();
       if (q.inputUsage !== null) {
         aiMsg.setMeta(
-          `Ctx ${formatTokenCount(q.inputUsage)} / ${formatTokenCount(q.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT)} (${q.percent}%)`,
+          `Context ${formatTokenCount(q.inputUsage)} / ${formatTokenCount(q.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT)} (${q.percent}%)`,
         );
       }
     } catch (err) {

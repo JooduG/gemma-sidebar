@@ -63,7 +63,7 @@ export function createControlsDrawer({ llm, chat }) {
     const usage = typeof q?.inputUsage === "number" ? q.inputUsage : 0;
     const ratio = maxQuota > 0 ? Math.min(1, usage / maxQuota) : 0;
 
-    ctxLabel.textContent = `Ctx ${formatTokenCount(usage)} / ${formatTokenCount(maxQuota)}`;
+    ctxLabel.textContent = `Context ${formatTokenCount(usage)} / ${formatTokenCount(maxQuota)}`;
     ctxBar.value = ratio;
     ctxCompactedTag.hidden = !info.compacted;
   }
@@ -90,7 +90,7 @@ export function createControlsDrawer({ llm, chat }) {
 
   async function refreshIndexStats() {
     if (typeof chrome === "undefined" || !chrome.tabs) return;
-    const [{ count, embeddingSpace }, openTabs] = await Promise.all([
+    const [{ count }, openTabs] = await Promise.all([
       getIndexStats(),
       queryTabs({ currentWindowOnly: false }),
     ]);
@@ -98,7 +98,7 @@ export function createControlsDrawer({ llm, chat }) {
       (t) => t.url && !isRestrictedUrl(t.url),
     ).length;
     tabsIndexBadge.textContent = `${count}/${validOpenCount} indexed`;
-    tabsStatsLine.textContent = `Cache (${formatEmbeddingSpace(embeddingSpace)}) · ${count} of ${validOpenCount} open tabs.`;
+    tabsStatsLine.textContent = `${count} of ${validOpenCount} open tabs indexed.`;
   }
 
   async function syncTabsAndWebMcp({ currentWindowOnly = false } = {}) {
@@ -329,7 +329,7 @@ export function createControlsDrawer({ llm, chat }) {
           activeWebMcp.restricted
             ? "Restricted tab — open an https:// page or inject demo tools."
             : !activeWebMcp.supported
-              ? "No WebMCP tools detected (#enable-webmcp-testing)."
+              ? "Page tools aren't available — WebMCP is switched off in this browser."
               : "No WebMCP tools exposed on open tabs.",
         ),
       );

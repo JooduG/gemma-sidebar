@@ -558,7 +558,7 @@ export async function toggleDemoWebMcpTools(tabId) {
         return {
           ok: false,
           error:
-            "document.modelContext.registerTool is unavailable. Enable chrome://flags/#enable-webmcp-testing and relaunch.",
+            "Page tools can't be exposed here: WebMCP is switched off in this browser. Turn it on under chrome://flags and relaunch.",
         };
       }
 
