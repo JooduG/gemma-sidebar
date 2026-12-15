@@ -29,45 +29,49 @@
             </svg>
           </div>
           <div>
-            <h3 data-brand-name>Varde</h3>
+            <h1 data-brand-name>Varde</h1>
             <small data-brand-subtitle> On-Device Browser Cockpit </small>
           </div>
         </div>
 
-        <div class="stack" aria-label="Quick actions">
-          <button
-            type="button"
-            class="ui-panel bar"
-            data-quick-action="summarize-tab"
-          >
-            <span class="stack">
-              <strong>Summarize Tab</strong>
-              <small>Key points from active page</small>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="ui-panel bar"
-            data-quick-action="ask-view"
-          >
-            <span class="stack">
-              <strong>Inspect View</strong>
-              <small>Ask about what's on screen</small>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="ui-panel bar"
-            data-quick-action="scan-tabs"
-          >
-            <span class="stack">
-              <strong>Sync &amp; WebMCP</strong>
-              <small>Index open tabs &amp; page tools</small>
-            </span>
-          </button>
-        </div>
+        <ul class="stack" aria-label="Quick actions">
+          <li>
+            <button
+              type="button"
+              class="ui-panel bar"
+              data-quick-action="summarize-tab"
+            >
+              <span class="stack">
+                <strong>Summarize Tab</strong>
+                <small>Key points from active page</small>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="ui-panel bar"
+              data-quick-action="ask-view"
+            >
+              <span class="stack">
+                <strong>Inspect View</strong>
+                <small>Ask about what's on screen</small>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="ui-panel bar"
+              data-quick-action="scan-tabs"
+            >
+              <span class="stack">
+                <strong>Sync &amp; WebMCP</strong>
+                <small>Index open tabs &amp; page tools</small>
+              </span>
+            </button>
+          </li>
+        </ul>
       </div>
     </main>
 
@@ -101,16 +105,20 @@
           id="captureThumbBtn"
           type="button"
           class="capture-thumb-btn ui-panel stack"
-          title="Inspect capture &amp; actions"
         >
-          <img id="captureThumbImg" alt="Staged capture preview" />
+          <img
+            id="captureThumbImg"
+            alt="Staged capture preview"
+            width="92"
+            height="60"
+            loading="lazy"
+          />
           <small id="captureTitle" class="truncate"></small>
         </button>
         <button
           id="captureDismissBtn"
           type="button"
           class="ui-button btn-icon capture-dismiss-btn"
-          title="Discard staged capture"
           aria-label="Discard staged capture"
         >
           ×
@@ -122,7 +130,7 @@
         <div
           id="mentionPopover"
           class="mention-popover ui-panel stack"
-          hidden
+          popover="auto"
           role="listbox"
           aria-label="Attach open tab"
         >
@@ -153,22 +161,27 @@
             </header>
 
             <div class="stack">
-              <div class="sheet-actions-grid">
-                <button
-                  id="syncTabsBtn"
-                  type="button"
-                  class="ui-button"
-                  title="Index open tabs and scan WebMCP tools across all live tabs"
-                >
-                  Sync Tabs
-                </button>
-                <button id="autoGroupBtn" type="button" class="ui-button">
-                  Auto-Group
-                </button>
-                <button id="findDuplicatesBtn" type="button" class="ui-button">
-                  Duplicates
-                </button>
-              </div>
+              <ul class="sheet-actions-grid">
+                <li>
+                  <button id="syncTabsBtn" type="button" class="ui-button">
+                    Sync Tabs
+                  </button>
+                </li>
+                <li>
+                  <button id="autoGroupBtn" type="button" class="ui-button">
+                    Auto-Group
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="findDuplicatesBtn"
+                    type="button"
+                    class="ui-button"
+                  >
+                    Duplicates
+                  </button>
+                </li>
+              </ul>
               <small id="tabsStatsLine">
                 Synced strictly to currently open tabs.
               </small>
@@ -209,7 +222,6 @@
             aria-expanded="false"
             aria-controls="controlsDrawer"
             aria-label="Workspace controls"
-            title="Workspace &amp; Page Tools"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -232,7 +244,6 @@
             type="button"
             class="ui-button btn-icon pill-run-btn"
             aria-label="Send"
-            title="Send"
           ></button>
         </div>
       </div>
@@ -247,7 +258,6 @@
               class="dock-ctl ui-input context-trigger truncate"
               popovertarget="contextMenuPopover"
               aria-expanded="false"
-              title="Choose context scope, capture screen, or attach tab"
             >
               <span id="contextTriggerLabel" class="truncate">This Tab</span>
             </button>
@@ -256,7 +266,6 @@
               type="button"
               class="ui-button btn-icon context-clear is-mode"
               hidden
-              title="Clear context override"
               aria-label="Clear context override"
             >
               ×
@@ -268,85 +277,99 @@
               class="context-popover ui-panel stack"
               aria-label="Context and capture options"
             >
-              <div id="contextScopeGroup" class="stack">
-                <div class="eyebrow">Context</div>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-scope="tab"
-                >
-                  This Tab
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-scope="view"
-                >
-                  Visible View
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-scope="group"
-                >
-                  Tab Group
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-scope="all"
-                >
-                  All Tabs
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  hidden
-                  data-context-scope="prompt"
-                >
-                  Prompt / Typed
-                </button>
-              </div>
-              <div class="stack">
-                <div class="eyebrow">Capture &amp; Attach</div>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-action="capture-tab"
-                >
-                  Capture Tab
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-action="capture-pane"
-                >
-                  Select Pane
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-action="capture-window"
-                >
-                  Capture Window
-                </button>
-                <button
-                  type="button"
-                  class="ui-panel bar popover-item"
-                  data-context-action="attach-tab"
-                >
-                  Attach @Tab…
-                </button>
-              </div>
+              <ul id="contextScopeGroup" class="stack">
+                <li class="eyebrow">Context</li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-scope="tab"
+                  >
+                    This Tab
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-scope="view"
+                  >
+                    Visible View
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-scope="group"
+                  >
+                    Tab Group
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-scope="all"
+                  >
+                    All Tabs
+                  </button>
+                </li>
+                <li hidden>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    hidden
+                    data-context-scope="prompt"
+                  >
+                    Prompt / Typed
+                  </button>
+                </li>
+              </ul>
+              <ul class="stack">
+                <li class="eyebrow">Capture &amp; Attach</li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-action="capture-tab"
+                  >
+                    Capture Tab
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-action="capture-pane"
+                  >
+                    Select Pane
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-action="capture-window"
+                  >
+                    Capture Window
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    class="ui-panel bar popover-item"
+                    data-context-action="attach-tab"
+                  >
+                    Attach @Tab…
+                  </button>
+                </li>
+              </ul>
             </div>
           </div>
 
           <div id="chatControls" class="slot-pair">
-            <div
-              id="ctxMeter"
-              class="cluster ctx-meter"
-              title="Gemma context window (auto-compacts at 75%)"
-            >
+            <div id="ctxMeter" class="cluster ctx-meter">
               <small id="ctxLabel">Ctx 0 / 9.2k</small>
               <span id="ctxCompactedTag" class="ui-badge is-zero" hidden
                 >compacted</span
@@ -367,7 +390,6 @@
               type="button"
               class="dock-ctl ui-input inline-toggle"
               aria-pressed="true"
-              title="Enable or disable browser &amp; WebMCP tools"
             >
               Tools
             </button>
@@ -376,7 +398,6 @@
               type="button"
               class="dock-ctl ui-input inline-toggle"
               aria-pressed="true"
-              title="MTP greedy decoding vs standard sampling"
             >
               Greedy
             </button>
@@ -522,7 +543,7 @@
     >
       <header class="bar">
         <div class="cluster">
-          <h5 id="lightboxTitle">Capture Preview</h5>
+          <h1 id="lightboxTitle">Capture Preview</h1>
           <span id="lightboxBadge" class="ui-badge" hidden></span>
         </div>
         <button
@@ -532,6 +553,7 @@
           commandfor="captureLightbox"
           command="close"
           aria-label="Close preview"
+          autofocus
         >
           ×
         </button>
@@ -540,6 +562,7 @@
         id="lightboxImg"
         class="lightbox-img"
         alt="Full-size capture preview"
+        loading="lazy"
       />
       <div class="bar">
         <div class="cluster">

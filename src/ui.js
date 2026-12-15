@@ -175,6 +175,36 @@ export function createLightbox(doc = document) {
 
   let currentUrl = "";
 
+  // Pin the intrinsic size once the capture loads so the layout box is
+  // reserved (no CLS); CSS max-constraints still bound the display size.
+  imgEl.addEventListener("load", () => {
+    if (imgEl.naturalWidth) {
+      imgEl.width = imgEl.naturalWidth;
+      imgEl.height = imgEl.naturalHeight;
+    }
+  });
+
+  // `closedby` needs Chrome 134+; the press-and-release-outside fallback
+  // keeps backdrop-dismiss on older Chrome (graceful, Esc always works).
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    let pressedOutside = false;
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return (
+        e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom
+      );
+    };
+    dialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
+
   openTabBtn?.addEventListener("click", () => {
     openUrlInTab(currentUrl);
   });

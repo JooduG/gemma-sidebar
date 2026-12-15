@@ -64,7 +64,6 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       bridgeTagEl.className = "eyebrow";
       bridgeTagEl.hidden = true;
       bridgeTagEl.textContent = "sv↔en";
-      bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
       headerEl.appendChild(bridgeTagEl);
 
       msgEl.appendChild(headerEl);
@@ -94,14 +93,18 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
     msgEl.appendChild(bodyEl);
 
     if (imageUrl) {
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = "msg-preview";
+      previewBtn.setAttribute("aria-label", "Inspect full-size capture");
+      previewBtn.onclick = () =>
+        lightbox.open({ url: imageUrl, title: "Attached Capture" });
       const img = document.createElement("img");
       img.src = imageUrl;
-      img.className = "msg-preview";
-      img.alt = "Attached capture";
-      img.title = "Click to inspect full-size capture";
-      img.onclick = () =>
-        lightbox.open({ url: imageUrl, title: "Attached Capture" });
-      msgEl.appendChild(img);
+      img.alt = "";
+      img.loading = "lazy";
+      previewBtn.appendChild(img);
+      msgEl.appendChild(previewBtn);
     }
 
     const sourcesEl = document.createElement("div");
@@ -203,9 +206,6 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
           btn.type = "button";
           btn.className = tab.isInactive ? "ui-badge" : "ui-badge is-zero";
           btn.textContent = tab.title;
-          btn.title = tab.isInactive
-            ? `Focus & reload inactive tab: ${tab.title}`
-            : `Focus tab: ${tab.title}`;
           btn.onclick = async () => {
             try {
               await focusTab(tab.tabId);
@@ -249,6 +249,9 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
 
         summary.append(iconEl, nameSpan, resultSpan);
         const pre = document.createElement("pre");
+        pre.tabIndex = 0;
+        pre.setAttribute("role", "region");
+        pre.setAttribute("aria-label", `${toolName} trace`);
         pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
         details.append(summary, pre);
         traceEl.appendChild(details);

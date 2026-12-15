@@ -302,12 +302,11 @@ export function createChatController({
 
       const label = document.createElement("span");
       label.textContent = `@${tab.title}`;
-      label.title = tab.url || tab.title;
 
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
       removeBtn.textContent = "×";
-      removeBtn.title = "Remove attached tab";
+      removeBtn.setAttribute("aria-label", "Remove attached tab");
       removeBtn.onclick = () => {
         attachedTabs.delete(tab.tabId);
         renderAttachedChips();
@@ -519,7 +518,6 @@ export function createChatController({
     const label = activeAbortController ? "Stop" : cfg.cta;
     runBtn.classList.toggle("is-danger", Boolean(activeAbortController));
     runBtn.setAttribute("aria-label", label);
-    runBtn.title = label;
     runBtn.replaceChildren(createIcon(activeAbortController ? "stop" : "send"));
   }
 
@@ -956,6 +954,21 @@ export function createChatController({
     return selectEl.options[selectEl.selectedIndex]?.text || selectEl.value;
   }
 
+  // Footer conditions read Title Case ("Longer & More Formal"): words
+  // that are already cased ("TL;DR", "Key Points") pass through.
+  function toTitle(s) {
+    return String(s)
+      .split(" ")
+      .map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w))
+      .join(" ");
+  }
+
+  // Headline carries the task ("Rewrite"); the footer fuses Length &
+  // Tone/Format ("Longer & More Formal").
+  function conditionsLabel(lenLabel, styleLabel) {
+    return `${toTitle(lenLabel)} & ${toTitle(styleLabel)}`;
+  }
+
   async function runWritingTask(taskMode = mode) {
     if (isBusy) return;
 
@@ -983,7 +996,10 @@ export function createChatController({
         badge: "Write",
         badgeClass: cfg.badgeClass,
         text: "Drafting locally…",
-        meta: `(${selectedLabel(writeLengthSelect)})`,
+        meta: conditionsLabel(
+          selectedLabel(writeLengthSelect),
+          selectedLabel(writeToneSelect),
+        ),
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1055,14 +1071,18 @@ export function createChatController({
           task: "summarize",
           summaryType: sumTypeSelect.value,
           length: sumLengthSelect.value,
+          name: "Summarize",
           label: selectedLabel(sumTypeSelect),
+          styleLabel: selectedLabel(sumTypeSelect),
           lenLabel: selectedLabel(sumLengthSelect),
         }
       : {
           task: "rewrite",
           tone: rewriteToneSelect.value,
           length: rewriteLengthSelect.value,
+          name: "Rewrite",
           label: `Rewrite (${selectedLabel(rewriteToneSelect)})`,
+          styleLabel: selectedLabel(rewriteToneSelect),
           lenLabel: selectedLabel(rewriteLengthSelect),
         };
 
@@ -1079,10 +1099,10 @@ export function createChatController({
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${taskOpts.label}`,
+        badge: taskOpts.name,
         badgeClass: cfg.badgeClass,
         text: "Running local OCR…",
-        meta: `(${taskOpts.lenLabel})`,
+        meta: conditionsLabel(taskOpts.lenLabel, taskOpts.styleLabel),
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1127,10 +1147,10 @@ export function createChatController({
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${taskOpts.label} · Map-Reduce`,
+        badge: "Summarize",
         badgeClass: cfg.badgeClass,
         text: `Summarizing ${targetTabs.length} tabs locally…`,
-        meta: `Map-Reduce (${targetTabs.length} tabs)`,
+        meta: `${conditionsLabel(taskOpts.lenLabel, taskOpts.styleLabel)} · Map-Reduce (${targetTabs.length} tabs)`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1197,7 +1217,9 @@ export function createChatController({
         } else {
           aiMsg.setBridged(anyBridged);
           aiMsg.setSources(sourceChips);
-          aiMsg.setMeta(`Map-Reduce (${sections.length} tabs)`);
+          aiMsg.setMeta(
+            `${conditionsLabel(taskOpts.lenLabel, taskOpts.styleLabel)} · Map-Reduce (${sections.length} tabs)`,
+          );
         }
       });
       return;
@@ -1228,10 +1250,10 @@ export function createChatController({
     const aiMsg = appendMessage({
       role: "ai",
       engine: "zero-token",
-      badge: `${taskOpts.label}`,
+      badge: taskOpts.name,
       badgeClass: cfg.badgeClass,
       text: "Running locally…",
-      meta: `(${taskOpts.lenLabel})`,
+      meta: conditionsLabel(taskOpts.lenLabel, taskOpts.styleLabel),
     });
 
     await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1251,7 +1273,9 @@ export function createChatController({
         aiMsg.setMarkdown(res.text || "Empty result returned.");
       }
       if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
-      aiMsg.setMeta(`(${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""}`);
+      aiMsg.setMeta(
+        `${conditionsLabel(taskOpts.lenLabel, taskOpts.styleLabel)}${res.trimmed ? " · trimmed" : ""}`,
+      );
     });
   }
 

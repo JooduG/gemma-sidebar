@@ -32,12 +32,28 @@ export function createMentionController({
     return mentionState.open;
   }
 
+  function syncMentionGeometry() {
+    // Pin the inline row to the pill rect: vertical placement rides the
+    // CSS anchor (block-start + 8px gap); rects are viewport coords, so
+    // this holds however the footer reflows (drawer, textarea growth).
+    const pillRect = popoverEl.parentElement?.getBoundingClientRect();
+    if (!pillRect) return;
+    popoverEl.style.left = `${pillRect.left}px`;
+    popoverEl.style.width = `${pillRect.width}px`;
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      if (mentionState.open) syncMentionGeometry();
+    }).observe(composerInput);
+  }
+
   function closeMentionPopover() {
     clearTimeout(mentionState.semanticTimer);
     mentionState.open = false;
     mentionState.items = [];
     mentionState.selectedIndex = 0;
-    popoverEl.hidden = true;
+    if (popoverEl.matches(":popover-open")) popoverEl.hidePopover();
   }
 
   function renderMentionList(headerText = "Open tabs") {
@@ -140,7 +156,8 @@ export function createMentionController({
         url: truncate(t.url || "", 70),
         isInactive: isTabInactive(t),
       }));
-    popoverEl.hidden = false;
+    if (!popoverEl.matches(":popover-open")) popoverEl.showPopover();
+    syncMentionGeometry();
 
     if (mentionState.items.length || query.length < 2) {
       renderMentionList(query ? `Matching "${query}"` : "Open tabs");
@@ -207,13 +224,14 @@ export function createMentionController({
     return false;
   }
 
-  document.addEventListener("click", (e) => {
-    if (
-      mentionState.open &&
-      !popoverEl.contains(e.target) &&
-      e.target !== composerInput
-    ) {
-      closeMentionPopover();
+  // Native light-dismiss (outside click, Esc) closes the popover; the
+  // toggle listener keeps controller state in sync without its own closer.
+  popoverEl.addEventListener("toggle", (e) => {
+    if (e.newState === "closed" && mentionState.open) {
+      clearTimeout(mentionState.semanticTimer);
+      mentionState.open = false;
+      mentionState.items = [];
+      mentionState.selectedIndex = 0;
     }
   });
 

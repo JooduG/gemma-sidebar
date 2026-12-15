@@ -323,7 +323,6 @@ export function createControlsDrawer({ llm, chat }) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ui-panel stack";
-      btn.title = `Focus tab: ${entry.title}`;
 
       const top = document.createElement("div");
       top.className = "bar";

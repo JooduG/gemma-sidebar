@@ -306,6 +306,12 @@ export function renderMarkdownToFragment(markdownText = "", doc = document) {
   for (const block of blocks) {
     if (block.kind === "code_block") {
       const pre = doc.createElement("pre");
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "region");
+      pre.setAttribute(
+        "aria-label",
+        block.lang ? `${block.lang} code` : "Code block",
+      );
       if (block.lang) {
         pre.dataset.lang = block.lang;
       }
@@ -314,7 +320,10 @@ export function renderMarkdownToFragment(markdownText = "", doc = document) {
       pre.appendChild(code);
       fragment.appendChild(pre);
     } else if (block.kind === "heading") {
-      const h = doc.createElement(`h${Math.min(6, Math.max(1, block.level))}`);
+      // AI content never introduces a second page <h1>: page chrome owns
+      // h1 (brand) and the lightbox owns its own; feed headings start at h2.
+      const level = block.level >= 4 ? block.level : block.level + 1;
+      const h = doc.createElement(`h${level}`);
       appendInlineNodes(h, block.inline, doc);
       fragment.appendChild(h);
     } else if (block.kind === "hr") {

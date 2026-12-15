@@ -37,7 +37,11 @@
      dropdowns (and buttons) stay uniform. */
   --drawer-control-width: 6.5rem;
   --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
-  --t-std: var(--motion-standard-duration) var(--motion-standard-easing);
+
+  /* Scrollbar thumb carries its own contrast: the track stays transparent,
+     so the thumb must read against the panel background (WCAG 1.4.11). */
+  --scrollbar-thumb: color-mix(in oklch, var(--color-frozen) 80%, transparent);
+  --scrollbar-track: transparent;
 
   /* Drawer choreography: a slow unfurl on open, a quicker (but visible)
      fold on close. Bare durations so the visibility delay can reuse them;
@@ -121,6 +125,21 @@ textarea {
 :disabled {
   cursor: not-allowed;
   filter: brightness(0.65) grayscale(0.45);
+}
+
+/* NOTE: list-item sizing lives here (not with the layout primitives
+   below) so these button-targeting rules precede button:active:enabled —
+   stylelint no-descending-specificity. */
+ul.stack > li,
+ul.sheet-actions-grid > li {
+  display: flex;
+  min-width: 0;
+}
+
+ul.stack > li > button,
+ul.sheet-actions-grid > li > button {
+  flex: 1;
+  min-width: 0;
 }
 
 button:active:enabled {
@@ -248,6 +267,15 @@ summary {
   list-style: none;
 }
 
+details > summary::before {
+  color: var(--color-frozen);
+  content: "▸";
+}
+
+details[open] > summary::before {
+  content: "▾";
+}
+
 output {
   flex: 1;
   min-width: 0;
@@ -314,11 +342,17 @@ dialog {
     color-mix(in oklch, var(--color-chalk) 80%, transparent);
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
 dialog:not(:open) {
   display: none;
 }
 
 dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: color-mix(in oklch, var(--color-chalk) 65%, transparent);
   backdrop-filter: blur(4px);
 }
@@ -328,8 +362,7 @@ main {
   gap: var(--spacing-standard);
   padding: var(--spacing-standard);
   overflow-y: auto;
-  scrollbar-color: color-mix(in oklch, var(--color-frozen) 30%, transparent)
-    transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 }
 
@@ -360,6 +393,14 @@ main {
   display: none;
 }
 
+ul.stack,
+ul.cluster,
+ul.sheet-actions-grid {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -369,10 +410,10 @@ main {
 .eyebrow {
   font-family: var(--type-label-font-family);
   font-size: var(--type-label-font-size);
-  font-weight: 700;
+  font-weight: var(--type-label-font-weight);
   color: var(--color-frozen);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  text-transform: var(--type-label-text-transform);
+  letter-spacing: var(--type-label-letter-spacing);
 }
 
 .ui-panel,
@@ -400,7 +441,7 @@ main {
 
 .popover-item,
 .mention-item {
-  padding: var(--spacing-tight) var(--spacing-tight);
+  padding: var(--spacing-tight);
   background: transparent;
   border: 0;
 }
@@ -531,10 +572,16 @@ main {
 .msg-preview {
   align-self: flex-start;
   max-width: 100%;
-  max-height: 12rem;
+  padding: 0;
   cursor: pointer;
-  object-fit: contain;
   border-radius: var(--rounded-sharp);
+}
+
+.msg-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  border-radius: inherit;
 }
 
 /* Text-grade hover rides the button system: brighten, never repaint. */
@@ -634,11 +681,13 @@ main:has(.msg) .empty-state,
   position: relative;
   gap: 0;
   padding: 0;
+  anchor-name: --console-pill;
   border-radius: var(--rounded-soft);
   box-shadow:
     0 0 0 1px color-mix(in oklch, var(--mode-accent) 35%, transparent),
     0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 16%, transparent);
-  transition: box-shadow var(--t-std);
+  transition: box-shadow var(--motion-standard-duration)
+    var(--motion-standard-easing);
 }
 
 /* Control focus (gear, send, drawer buttons) lights the pill halfway. */
@@ -673,7 +722,7 @@ footer[data-busy="true"] .console-pill {
 
 .pill-input-row {
   align-items: center;
-  padding: var(--spacing-tight) var(--spacing-tight);
+  padding: var(--spacing-tight);
 }
 
 .pill-icon-btn,
@@ -805,7 +854,7 @@ footer[data-busy="true"] .console-pill {
 }
 
 .workspace-panel h2 {
-  font-size: 0.875rem;
+  font-size: var(--type-body-font-size);
 }
 
 .sheet-actions-grid {
@@ -936,18 +985,18 @@ footer[data-busy="true"] .console-pill {
 
 /* NOTE: .mention-popover > div lives here (not in the mention section
    below) so lower-specificity popover-child rules precede the
-   higher-specificity .context-popover > div + div — stylelint
+   higher-specificity .context-popover > ul + ul — stylelint
    no-descending-specificity. */
 .mention-popover > div {
   gap: var(--spacing-tight);
   overflow-y: auto;
 }
 
-.context-popover > div {
+.context-popover > ul {
   gap: var(--spacing-tight);
 }
 
-.context-popover > div + div {
+.context-popover > ul + ul {
   padding-top: var(--spacing-tight);
   border-top: var(--border-subtle);
 }
@@ -1036,20 +1085,24 @@ footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
 }
 
 .mention-popover {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 0.375rem);
-  left: 0;
-  z-index: 40;
+  position: fixed;
+  inset: auto;
+  width: auto;
   max-height: 14rem;
+  margin: 0 0 var(--spacing-tight);
+
+  /* Vertical placement only: the block axis tracks the pill, while the
+     inline row is pinned from JS (pill rect) — immune to anchor quirks. */
+  position-area: block-start;
+  position-anchor: --console-pill;
 }
 
-.mention-item {
-  --selected-bg: color-mix(in oklch, var(--color-blue) 16%, transparent);
+.mention-popover:not(:popover-open) {
+  display: none;
 }
 
 .mention-item.is-selected {
-  background: var(--selected-bg);
+  background: color-mix(in oklch, var(--color-blue) 16%, transparent);
 }
 
 /* ---------- 3. Buttons & Lightbox ---------- */
