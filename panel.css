@@ -403,7 +403,6 @@ main {
   padding: var(--spacing-tight) var(--spacing-tight);
   background: transparent;
   border: 0;
-  border-radius: var(--rounded-sharp);
 }
 
 .is-gemma {
@@ -452,18 +451,12 @@ main {
 .empty-state {
   gap: var(--spacing-standard);
   padding: var(--spacing-tight) 0;
-  margin: 0;
 }
 
 .empty-mark {
   --size: 2.25rem;
 
   border-radius: var(--rounded-sharp);
-}
-
-/* Empty-state quick-action cards are borderless (panel background only). */
-.empty-state .ui-panel {
-  border: 0;
 }
 
 .empty-state button .stack,
@@ -486,6 +479,7 @@ main {
   max-width: 100%;
   padding: var(--spacing-tight) var(--spacing-standard);
   overflow-wrap: anywhere;
+  box-shadow: inset 2px 0 0 var(--tint, var(--color-frozen));
   animation: fadeSlide var(--t-fast);
 }
 
@@ -493,7 +487,7 @@ main {
 .msg h2,
 .msg h3,
 .msg h4 {
-  margin: var(--spacing-tight) 0 var(--spacing-tight);
+  margin: var(--spacing-tight) 0;
   line-height: 1.35;
 }
 
@@ -514,15 +508,14 @@ main {
     var(--color-gunmetal) 55%,
     var(--color-chalk)
   );
-  border: 0;
 }
 
 .msg.notice {
-  box-shadow: inset 2px 0 0 var(--color-yellow);
+  --tint: var(--color-yellow);
 }
 
 .msg.error {
-  box-shadow: inset 2px 0 0 var(--color-red);
+  --tint: var(--color-red);
 }
 
 .stream-cursor {
@@ -560,7 +553,6 @@ footer {
   position: relative;
   z-index: 30;
   flex-shrink: 0;
-  gap: var(--spacing-tight);
   padding-top: var(--spacing-tight);
 }
 
@@ -608,12 +600,10 @@ main:has(.msg) .empty-state,
 }
 
 .capture-thumb-btn {
-  gap: var(--spacing-tight);
   inline-size: 6.75rem;
   padding: var(--spacing-tight);
   overflow: hidden;
   text-align: center;
-  border-radius: var(--rounded-sharp);
   transition: border-color var(--t-fast);
 }
 
@@ -822,7 +812,6 @@ footer[data-busy="true"] .console-pill {
 
 .context-slot {
   flex-wrap: nowrap;
-  gap: var(--spacing-tight);
   min-width: 0;
 }
 
@@ -836,7 +825,6 @@ footer[data-busy="true"] .console-pill {
 .dock-ctl {
   display: inline-flex;
   align-items: center;
-  inline-size: 100%;
   min-inline-size: 0;
   block-size: 1.875rem;
   padding: 0 var(--spacing-tight);
@@ -850,10 +838,9 @@ footer[data-busy="true"] .console-pill {
 
 .context-trigger {
   flex: 1;
-  gap: var(--spacing-narrow);
-  justify-content: space-between;
 }
 
+.context-trigger,
 .combo-btn {
   gap: var(--spacing-narrow);
   justify-content: space-between;
@@ -895,12 +882,11 @@ footer[data-busy="true"] .console-pill {
   margin-right: auto;
 }
 
-.drawer-grid .inline-toggle {
-  inline-size: auto;
-}
-
-/* Borderless dropdowns/toggles: panel/input backgrounds only. */
-.drawer-grid .dock-ctl {
+/* Borderless surfaces (panel/input backgrounds only): empty-state cards,
+   drawer dropdowns/toggles, and user bubbles. */
+.empty-state .ui-panel,
+.drawer-grid .dock-ctl,
+.msg.user {
   border: 0;
 }
 
@@ -910,11 +896,9 @@ footer[data-busy="true"] .console-pill {
 .ctx-meter {
   flex: 1;
   flex-wrap: nowrap;
-  gap: var(--spacing-tight);
   min-width: 0;
 
   small {
-    font-size: var(--type-mono-font-size);
     white-space: nowrap;
   }
 }
@@ -944,7 +928,6 @@ footer[data-busy="true"] .console-pill {
 
 .context-popover .eyebrow {
   padding: var(--spacing-tight);
-  font-size: var(--type-label-font-size);
 }
 
 /* NOTE: .mention-popover > div lives here (not in the mention section

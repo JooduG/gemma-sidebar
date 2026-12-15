@@ -24,6 +24,15 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
   }) {
     const msgEl = document.createElement("article");
     msgEl.className = `msg ui-panel stack ${role}`;
+    // The inset bar rides --tint: blue for Gemma, teal for zero-token
+    // cards (user keeps the frozen default; notice/error set theirs
+    // in CSS).
+    if (role === "ai") {
+      msgEl.style.setProperty(
+        "--tint",
+        engine === "zero-token" ? "var(--color-teal)" : "var(--color-blue)",
+      );
+    }
 
     let badgeEl = null;
     let bridgeTagEl = null;
