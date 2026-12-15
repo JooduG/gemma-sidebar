@@ -210,7 +210,7 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
   let supported = false;
   let demoActive = false;
   const deduped = new Map();
-  const sortedFrames = [...frameResults].sort((a, b) => a.frameId - b.frameId);
+  const sortedFrames = frameResults.toSorted((a, b) => a.frameId - b.frameId);
 
   for (const entry of sortedFrames) {
     const res = entry?.result;

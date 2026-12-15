@@ -212,12 +212,12 @@ export function buildProofreadDiffSegments(
     };
   }
 
-  const sorted = [...list]
+  const sorted = list
     .filter(
       (c) =>
         typeof c?.startIndex === "number" && typeof c?.endIndex === "number",
     )
-    .sort((a, b) => a.startIndex - b.startIndex);
+    .toSorted((a, b) => a.startIndex - b.startIndex);
 
   if (!sorted.length) {
     return {

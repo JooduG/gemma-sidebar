@@ -107,8 +107,8 @@ export async function getTabTextById(
       func: (cap) => (document.body?.innerText || "").trim().slice(0, cap),
     });
 
-    const ordered = [...results]
-      .sort((a, b) =>
+    const ordered = results
+      .toSorted((a, b) =>
         a.frameId === 0 ? -1 : b.frameId === 0 ? 1 : a.frameId - b.frameId,
       )
       .map((entry) => entry.result)
@@ -160,7 +160,7 @@ export async function getActiveSelectionText(maxChars = 8000) {
       },
     });
 
-    const ordered = [...results].sort((a, b) =>
+    const ordered = results.toSorted((a, b) =>
       a.frameId === 0 ? -1 : b.frameId === 0 ? 1 : a.frameId - b.frameId,
     );
     const hit = ordered.find((entry) => entry?.result);
@@ -306,18 +306,15 @@ export async function findExactDuplicateTabs({
   const tabs = await chrome.tabs.query(
     currentWindowOnly ? { currentWindow: true } : {},
   );
-  const byUrl = new Map();
-  for (const tab of tabs) {
-    if (!tab.url) continue;
-    const key = canonicalizeUrl(tab.url);
-    if (!byUrl.has(key)) byUrl.set(key, []);
-    byUrl.get(key).push(tab);
-  }
+  const byUrl = Map.groupBy(
+    tabs.filter((tab) => tab.url),
+    (tab) => canonicalizeUrl(tab.url),
+  );
 
   const duplicates = [];
   for (const group of byUrl.values()) {
     if (group.length < 2) continue;
-    const sorted = [...group].sort((a, b) => {
+    const sorted = group.toSorted((a, b) => {
       if (a.active !== b.active) return a.active ? -1 : 1;
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return a.index - b.index;
