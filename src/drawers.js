@@ -1,5 +1,5 @@
 // Slim Topbar (context meter, MCP badge, Clear Chat, Workspace trigger)
-// and Clean-Slate Native <dialog> Workspace Sheet (Tabs + Page Tools).
+// and non-modal Workspace drawer (Tabs + Page Tools).
 
 import {
   formatEmbeddingSpace,
@@ -34,17 +34,16 @@ export function createControlsDrawer({ llm, chat }) {
   const ctxBar = document.getElementById("ctxBar");
   const clearChatBtn = document.getElementById("clearChatBtn");
   const controlsToggleBtn = document.getElementById("controlsToggleBtn");
-  const controlsCloseBtn = document.getElementById("controlsCloseBtn");
 
   const controlsDrawer = document.getElementById("controlsDrawer");
   const tabsIndexBadge = document.getElementById("tabsIndexBadge");
-  const tabsStatsLine = document.getElementById("tabsStatsLine");
   const syncTabsBtn = document.getElementById("syncTabsBtn");
   const autoGroupBtn = document.getElementById("autoGroupBtn");
   const findDuplicatesBtn = document.getElementById("findDuplicatesBtn");
 
   const webMcpDrawerBadge = document.getElementById("webMcpDrawerBadge");
   const webMcpDemoBtn = document.getElementById("webMcpDemoBtn");
+  const webMcpStatus = document.getElementById("web-mcp-status");
   const webMcpList = document.getElementById("webMcpList");
 
   let activeWebMcp = {
@@ -79,10 +78,7 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   function closeSheet() {
-    // If focus was inside the drawer (keyboard on its Close button), hand
-    // it back to the gear instead of stranding it on <body>. Mouse users
-    // never notice; keyboard users keep their place. Never fires for
-    // above-click dismiss while typing — the composer isn't in the drawer.
+    // Return focus to the gear only if it was inside the drawer.
     if (controlsDrawer.contains(document.activeElement)) {
       controlsToggleBtn?.focus({ preventScroll: true });
     }
@@ -90,7 +86,8 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   controlsToggleBtn?.addEventListener("click", () => {
-    setSheetOpen(!controlsDrawer.classList.contains("open"));
+    if (controlsDrawer.classList.contains("open")) closeSheet();
+    else setSheetOpen(true);
   });
   // Mouse-toggling the drawer must not steal typing focus: suppress the
   // mousedown focus shift (keyboard Tab focus and activation are
@@ -98,7 +95,14 @@ export function createControlsDrawer({ llm, chat }) {
   controlsToggleBtn?.addEventListener("mousedown", (event) => {
     event.preventDefault();
   });
-  controlsCloseBtn?.addEventListener("click", () => closeSheet());
+  const dismissOnEscape = (event) => {
+    if (event.key === "Escape" && controlsDrawer.classList.contains("open")) {
+      event.preventDefault();
+      closeSheet();
+    }
+  };
+  controlsDrawer.addEventListener("keydown", dismissOnEscape);
+  controlsToggleBtn?.addEventListener("keydown", dismissOnEscape);
 
   // Click-outside (above only): a pointerdown in the feed — strictly above
   // the drawer rect — dismisses the workspace drawer. Clicks inside the
@@ -132,8 +136,7 @@ export function createControlsDrawer({ llm, chat }) {
     const validOpenCount = openTabs.filter(
       (t) => t.url && !isRestrictedUrl(t.url),
     ).length;
-    tabsIndexBadge.textContent = `${count}/${validOpenCount} indexed`;
-    tabsStatsLine.textContent = `${count} of ${validOpenCount} open tabs indexed.`;
+    tabsIndexBadge.textContent = `${count}/${validOpenCount}`;
   }
 
   async function syncTabsAndWebMcp({ currentWindowOnly = false } = {}) {
@@ -265,12 +268,6 @@ export function createControlsDrawer({ llm, chat }) {
 
   // ---------- Unified WebMCP Page Tools List ----------
 
-  function makeNote(text) {
-    const el = document.createElement("small");
-    el.textContent = text;
-    return el;
-  }
-
   function renderWebMcpSection() {
     const activeTools = (activeWebMcp.tools || []).filter(
       (t) => !t.annotations?.debugging,
@@ -279,9 +276,7 @@ export function createControlsDrawer({ llm, chat }) {
     const badgeCount = Math.max(activeTools.length, totalAcrossTabs);
     webMcpDrawerBadge.textContent = String(badgeCount);
 
-    webMcpDemoBtn.textContent = activeWebMcp.demoActive
-      ? "Remove Demo"
-      : "Inject Demo";
+    webMcpDemoBtn.setAttribute("aria-pressed", String(activeWebMcp.demoActive));
     webMcpDemoBtn.disabled = Boolean(activeWebMcp.restricted);
 
     webMcpList.replaceChildren();
@@ -358,17 +353,14 @@ export function createControlsDrawer({ llm, chat }) {
       webMcpList.appendChild(btn);
     }
 
-    if (!webMcpList.childElementCount) {
-      webMcpList.appendChild(
-        makeNote(
-          activeWebMcp.restricted
-            ? "Restricted tab — open an https:// page or inject demo tools."
-            : !activeWebMcp.supported
-              ? "Page tools aren't available — WebMCP is switched off in this browser."
-              : "No WebMCP tools exposed on open tabs.",
-        ),
-      );
-    }
+    const tabCount = otherTabs.length + Number(activeTools.length > 0);
+    webMcpStatus.textContent = tabCount
+      ? `WebMCP tools on ${tabCount} open tab${tabCount === 1 ? "" : "s"}.`
+      : activeWebMcp.restricted
+        ? "Open an HTTPS page for tools."
+        : !activeWebMcp.supported
+          ? "WebMCP is off in this browser."
+          : "No tools on open tabs.";
   }
 
   async function refreshWebMcp({ tabId = null, scanAll = false } = {}) {

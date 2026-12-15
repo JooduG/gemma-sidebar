@@ -146,68 +146,70 @@
         >
           <div class="drawer-unfold drawer-scroll stack">
             <header class="bar">
+              <h2>Workspace</h2>
               <div class="cluster">
-                <h2>Workspace</h2>
-                <span id="tabsIndexBadge" class="ui-badge">0 indexed</span>
+                <button
+                  id="syncTabsBtn"
+                  type="button"
+                  class="ui-button"
+                  title="Sync tabs and page tools"
+                >
+                  Sync
+                </button>
+                <button
+                  id="clearChatBtn"
+                  type="button"
+                  class="ui-button is-danger"
+                  title="Clear chat"
+                >
+                  Clear
+                </button>
               </div>
-              <button
-                id="controlsCloseBtn"
-                type="button"
-                class="ui-button btn-icon"
-                aria-label="Close workspace"
-              >
-                ×
-              </button>
             </header>
 
-            <div class="stack">
-              <ul class="sheet-actions-grid">
-                <li>
-                  <button id="syncTabsBtn" type="button" class="ui-button">
-                    Sync Tabs
-                  </button>
-                </li>
-                <li>
-                  <button id="autoGroupBtn" type="button" class="ui-button">
-                    Auto-Group
-                  </button>
-                </li>
-                <li>
-                  <button
-                    id="findDuplicatesBtn"
-                    type="button"
-                    class="ui-button"
-                  >
-                    Duplicates
-                  </button>
-                </li>
-              </ul>
-              <small id="tabsStatsLine">
-                Synced strictly to currently open tabs.
-              </small>
+            <div class="bar workspace-tabs-row">
+              <div class="cluster">
+                <span class="eyebrow">Tabs</span>
+                <span id="tabsIndexBadge" class="ui-badge">0/0</span>
+              </div>
+              <div class="cluster">
+                <button
+                  id="autoGroupBtn"
+                  type="button"
+                  class="ui-button"
+                  title="Group tabs"
+                >
+                  Group
+                </button>
+                <button
+                  id="findDuplicatesBtn"
+                  type="button"
+                  class="ui-button"
+                  title="Review duplicate tabs"
+                >
+                  Duplicates
+                </button>
+              </div>
             </div>
 
             <div class="stack">
               <div class="bar">
                 <div class="cluster">
-                  <span class="eyebrow">Page Tools</span>
+                  <span class="eyebrow">Tools</span>
                   <span id="webMcpDrawerBadge" class="ui-badge">0</span>
                 </div>
-                <button id="webMcpDemoBtn" type="button" class="ui-button">
-                  Inject Demo
+                <small id="web-mcp-status"></small>
+                <button
+                  id="webMcpDemoBtn"
+                  type="button"
+                  class="ui-button"
+                  aria-pressed="false"
+                  title="Toggle demo tools"
+                >
+                  Demo
                 </button>
               </div>
               <div id="webMcpList" class="stack"></div>
-            </div>
-
-            <div class="bar">
-              <button
-                id="clearChatBtn"
-                type="button"
-                class="ui-button is-danger"
-              >
-                Clear Chat
-              </button>
             </div>
           </div>
         </section>

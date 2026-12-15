@@ -108,14 +108,12 @@
   /* NOTE: list-item sizing lives here (not with the layout primitives
      below) so these button-targeting rules precede button:active:enabled —
      stylelint no-descending-specificity. */
-  ul.stack > li,
-  ul.sheet-actions-grid > li {
+  ul.stack > li {
     display: flex;
     min-width: 0;
   }
 
-  ul.stack > li > button,
-  ul.sheet-actions-grid > li > button {
+  ul.stack > li > button {
     flex: 1;
     min-width: 0;
   }
@@ -373,8 +371,7 @@
   }
 
   ul.stack,
-  ul.cluster,
-  ul.sheet-actions-grid {
+  ul.cluster {
     padding: 0;
     margin: 0;
     list-style: none;
@@ -840,12 +837,6 @@
     font-size: var(--type-body-font-size);
   }
 
-  .sheet-actions-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--spacing-tight);
-  }
-
   .context-slot {
     flex-wrap: nowrap;
     min-width: 0;
@@ -1012,8 +1003,20 @@
     border-top: var(--border-subtle);
   }
 
-  .workspace-panel .drawer-unfold > .bar {
-    justify-content: flex-end;
+  .workspace-tabs-row {
+    flex-wrap: wrap;
+  }
+
+  .workspace-tabs-row > .cluster:last-child {
+    margin-inline-start: auto;
+  }
+
+  .workspace-panel .bar > .cluster {
+    flex: none;
+  }
+
+  #web-mcp-status {
+    flex: 1;
   }
 
   .context-popover:not(:popover-open) {
