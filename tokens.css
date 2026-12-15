@@ -15,10 +15,12 @@
   --color-red: oklch(64% 0.21 25deg);
   --color-pink: oklch(74% 0.15 350deg);
   --color-purple: oklch(73% 0.15 300deg);
+  --spacing-narrow: 0.25rem;
   --spacing-tight: 0.5rem;
   --spacing-standard: 1rem;
   --rounded-sharp: 0.5rem;
   --rounded-standard: 1rem;
+  --rounded-soft: 1.5rem;
   --rounded-pill: 9999px;
   --type-heading-font-family: "Ubuntu Sans", "Inter", system-ui, sans-serif;
   --type-heading-font-size: 1rem;

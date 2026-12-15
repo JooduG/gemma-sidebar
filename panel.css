@@ -661,8 +661,7 @@ main:has(.msg) .empty-state,
 .console-pill.typing {
   box-shadow:
     0 0 0 1px var(--mode-accent),
-    0 0 1rem -0.25rem
-      color-mix(in oklch, var(--mode-accent) 32%, transparent);
+    0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 32%, transparent);
 }
 
 /* The pill's own ring is the focus signal: no inner outlines inside it,
@@ -737,8 +736,7 @@ footer[data-busy="true"] .console-pill {
   padding-inline: 0.75rem;
   opacity: 0;
   transition:
-    grid-template-rows var(--drawer-close-duration)
-      var(--drawer-close-easing),
+    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
     opacity var(--drawer-close-duration) var(--drawer-close-easing),
     padding-block var(--drawer-close-duration) var(--drawer-close-easing),
     visibility 0s linear var(--drawer-close-duration);
@@ -753,8 +751,7 @@ footer[data-busy="true"] .console-pill {
   border-color: transparent;
   opacity: 0;
   transition:
-    grid-template-rows var(--drawer-close-duration)
-      var(--drawer-close-easing),
+    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
     opacity var(--drawer-close-duration) var(--drawer-close-easing),
     padding-block var(--drawer-close-duration) var(--drawer-close-easing),
     border-color var(--drawer-close-duration) var(--drawer-close-easing),
@@ -767,13 +764,10 @@ footer[data-busy="true"] .console-pill {
   grid-template-rows: 1fr;
   opacity: 1;
   transition:
-    grid-template-rows var(--drawer-open-duration)
-      var(--motion-standard-easing),
+    grid-template-rows var(--drawer-open-duration) var(--motion-standard-easing),
     opacity var(--drawer-open-duration) var(--motion-standard-easing),
-    padding-block var(--drawer-open-duration)
-      var(--motion-standard-easing),
-    border-color var(--drawer-open-duration)
-      var(--motion-standard-easing),
+    padding-block var(--drawer-open-duration) var(--motion-standard-easing),
+    border-color var(--drawer-open-duration) var(--motion-standard-easing),
     visibility 0s;
 }
 
@@ -1050,8 +1044,7 @@ footer[data-busy="true"] .console-pill {
   box-shadow: 0 0 6px var(--mode-accent);
 }
 
-footer:has(.mode-options-drawer.open)
-  .mode-tab[aria-selected="true"]::after {
+footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
   width: 14px;
 }
 

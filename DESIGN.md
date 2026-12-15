@@ -43,11 +43,13 @@ typography:
     lineHeight: 1.333
     fontFeature: '"zero", "ss01", "tnum"'
 spacing:
+  narrow: 0.25rem
   tight: 0.5rem
   standard: 1rem
 rounded:
   sharp: 0.5rem
   standard: 1rem
+  soft: 1.5rem
   pill: 9999px
 motion:
   fast:
