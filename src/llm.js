@@ -431,9 +431,7 @@ export function createLlmController({
       return { compacted: false, quota: q };
     }
 
-    onStatus?.(
-      `Context at ${q.percent}% · compacting older turns locally (0 Gemma tokens)...`,
-    );
+    onStatus?.(`Context at ${q.percent}% · compacting older turns locally...`);
 
     const keepRecentCount = 2;
     const olderTurns = conversationTurns.slice(0, -keepRecentCount);

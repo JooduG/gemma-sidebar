@@ -543,7 +543,7 @@ export async function executeTool(
           return makeToolResult({
             ok: true,
             found: producedCount > 0,
-            summary: `${producedCount}/${digests.length} tab digest(s) (0 Gemma tokens)`,
+            summary: `${producedCount}/${digests.length} tab digest(s)`,
             data: { mode: "digest", tabs: digests },
           });
         }
@@ -794,7 +794,7 @@ export async function executeTool(
             ok: true,
             found: plan.groups.length > 0,
             summary: plan.groups.length
-              ? `${plan.groups.length} cluster(s) from ${plan.analyzedTabs} tab(s) (0 Gemma tokens)`
+              ? `${plan.groups.length} cluster(s) from ${plan.analyzedTabs} tab(s)`
               : `no clusters >= ${plan.threshold} across ${plan.analyzedTabs} tab(s)`,
             data: {
               mode: "cluster_preview",
