@@ -97,10 +97,8 @@ async function decodeDataUrlToBitmap(dataUrl) {
 
 async function throttleCaptureVisibleTab(windowId, controller = null) {
   const prev = captureQueue;
-  let release;
-  captureQueue = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise, resolve: release } = Promise.withResolvers();
+  captureQueue = promise;
   await prev;
   try {
     const elapsed = Date.now() - lastCaptureTimestamp;
@@ -279,7 +277,7 @@ async function pickScrollPane(tabId, { onCancelHandle = null } = {}) {
 
     const onRuntimeMessage = (msg, sender) => {
       if (!msg || msg.token !== token) return;
-      if (sender.tab && sender.tab.id !== tabId) return;
+      if (sender.tab?.id !== tabId) return;
 
       if (msg.type === "GEMMA_PICK_CANCEL") {
         finish(null);

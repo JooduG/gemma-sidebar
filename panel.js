@@ -145,15 +145,24 @@ function refreshActivePanelState(tabId = null) {
   chat.refreshActiveTabContext();
 }
 
+async function applySelectionFromActiveTab(msg, senderTabId) {
+  let tab;
+  try {
+    tab = await getActiveTabInfo();
+  } catch {
+    // Chrome may be switching or closing windows.
+    return;
+  }
+  if (tab?.id !== senderTabId) return;
+  chat.applyLiveSelection(tab, msg.text || "", Number(msg.length) || 0);
+}
+
 if (hasExtensionApis) {
   chrome.runtime.onMessage.addListener((msg, sender) => {
-    if (msg?.type === "GEMMA_SELECTION_CHANGED" && sender.tab?.active) {
-      chat.applyLiveSelection(
-        sender.tab,
-        msg.text || "",
-        Number(msg.length) || 0,
-      );
+    if (msg?.type !== "GEMMA_SELECTION_CHANGED" || sender.tab?.id == null) {
+      return;
     }
+    void applySelectionFromActiveTab(msg, sender.tab.id);
   });
 
   chrome.tabs.onActivated.addListener(({ tabId }) => {

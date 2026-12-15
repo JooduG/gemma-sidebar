@@ -236,10 +236,8 @@ async function resetEmbedder() {
 
 async function runSerialized(fn) {
   const prev = embedQueue;
-  let release;
-  embedQueue = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise, resolve: release } = Promise.withResolvers();
+  embedQueue = promise;
   await prev;
   try {
     return await fn();
