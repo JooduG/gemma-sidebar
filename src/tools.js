@@ -51,6 +51,11 @@ function toolError(summary, error, extraData = {}) {
   });
 }
 
+// User-visible counts read naturally ("1 tab", "3 tab digests").
+function noun(count, one, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 // Shared confirm → close flow for manage_tabs. Both close paths (exact
 // duplicates, explicit tab list) previously repeated the same
 // missing-handler / confirm / cancel / closeTabs sequence.
@@ -58,7 +63,8 @@ async function confirmAndCloseTabs({
   title,
   tabs,
   confirmAction,
-  closedNoun = "tab(s)",
+  closedOne = "tab",
+  closedMany = "tabs",
 }) {
   if (typeof confirmAction !== "function") {
     return makeToolResult({
@@ -86,7 +92,7 @@ async function confirmAndCloseTabs({
   return makeToolResult({
     ok: true,
     found: closed.closedCount > 0,
-    summary: `closed ${closed.closedCount} ${closedNoun}`,
+    summary: `closed ${noun(closed.closedCount, closedOne, closedMany)}`,
     data: closed,
   });
 }
@@ -367,7 +373,7 @@ export async function executeTool(
             (r) => r.isInactive,
           ).length;
           summaryParts.push(
-            `${tabSearch.results.length} tab(s)${tabSearch.hasStrongMatch ? "" : " (weak)"}${inactiveHits ? `, ${inactiveHits} inactive` : ""}`,
+            `${noun(tabSearch.results.length, "tab")}${tabSearch.hasStrongMatch ? "" : " (weak)"}${inactiveHits ? `, ${inactiveHits} inactive` : ""}`,
           );
         }
 
@@ -375,7 +381,7 @@ export async function executeTool(
           const bm = await searchBookmarks({ query, limit });
           data.bookmarks = bm;
           totalHits += bm.count;
-          summaryParts.push(`${bm.count} bookmark(s)`);
+          summaryParts.push(noun(bm.count, "bookmark"));
         }
 
         if (scope === "all" || scope === "history") {
@@ -435,7 +441,7 @@ export async function executeTool(
           return makeToolResult({
             ok: true,
             found: totalChunks > 0,
-            summary: `${totalChunks} chunk(s) from ${tabChunks.length} tab(s)${inactiveCount ? ` (${inactiveCount} inactive)` : ""}`,
+            summary: `${noun(totalChunks, "chunk")} from ${noun(tabChunks.length, "tab")}${inactiveCount ? ` (${inactiveCount} inactive)` : ""}`,
             data: { mode: "chunks", query: query || null, tabs: tabChunks },
           });
         }
@@ -543,7 +549,7 @@ export async function executeTool(
           return makeToolResult({
             ok: true,
             found: producedCount > 0,
-            summary: `${producedCount}/${digests.length} tab digest(s)`,
+            summary: `${producedCount}/${digests.length} ${digests.length === 1 ? "tab digest" : "tab digests"}`,
             data: { mode: "digest", tabs: digests },
           });
         }
@@ -601,7 +607,7 @@ export async function executeTool(
         return makeToolResult({
           ok: true,
           found: readableCount > 0,
-          summary: `${readableCount}/${tabs.length} raw tab(s)`,
+          summary: `${readableCount}/${tabs.length} ${tabs.length === 1 ? "raw tab" : "raw tabs"}`,
           data: { mode: "raw", tabs },
         });
       }
@@ -631,13 +637,13 @@ export async function executeTool(
         }
 
         const webMcpSummary = webMcpScan
-          ? `, ${webMcpScan.tabsWithTools.length} tab(s) with WebMCP`
+          ? `, ${noun(webMcpScan.tabsWithTools.length, "tab")} with WebMCP`
           : "";
 
         return makeToolResult({
           ok: true,
           found: tabData.totalMatched > 0,
-          summary: `${tabData.totalMatched} tab(s)${tabData.groups.length ? `, ${tabData.groups.length} group(s)` : ""}${webMcpSummary}`,
+          summary: `${noun(tabData.totalMatched, "tab")}${tabData.groups.length ? `, ${noun(tabData.groups.length, "group")}` : ""}${webMcpSummary}`,
           data: {
             ...tabData,
             ...(webMcpScan ? { webMcp: webMcpScan } : {}),
@@ -686,14 +692,15 @@ export async function executeTool(
           }
 
           return confirmAndCloseTabs({
-            title: `Close ${toClose.length} duplicate tab(s)?`,
+            title: `Close ${noun(toClose.length, "duplicate tab")}?`,
             tabs: toClose.map((t) => ({
               id: t.id,
               title: t.title,
               url: t.url,
             })),
             confirmAction,
-            closedNoun: "duplicate(s)",
+            closedOne: "duplicate tab",
+            closedMany: "duplicate tabs",
           });
         }
 
@@ -722,7 +729,7 @@ export async function executeTool(
           return makeToolResult({
             ok: true,
             found: updated.updatedCount > 0,
-            summary: `${updated.pinned ? "pinned" : "unpinned"} ${updated.updatedCount} tab(s)`,
+            summary: `${updated.pinned ? "pinned" : "unpinned"} ${noun(updated.updatedCount, "tab")}`,
             data: updated,
           });
         }
@@ -736,8 +743,8 @@ export async function executeTool(
           });
           const label =
             action === "ungroup"
-              ? `ungrouped ${grouped.ungroupedCount} tab(s)`
-              : `grouped ${grouped.tabCount} tab(s)${grouped.title ? ` as "${grouped.title}"` : ""}`;
+              ? `ungrouped ${noun(grouped.ungroupedCount, "tab")}`
+              : `grouped ${noun(grouped.tabCount, "tab")}${grouped.title ? ` as "${grouped.title}"` : ""}`;
           return makeToolResult({
             ok: true,
             found: true,
@@ -761,7 +768,7 @@ export async function executeTool(
           }
 
           return confirmAndCloseTabs({
-            title: `Close ${validTabs.length} tab(s)?`,
+            title: `Close ${noun(validTabs.length, "tab")}?`,
             tabs: validTabs.map((t) => ({
               id: t.id,
               title: t.title,
@@ -794,8 +801,8 @@ export async function executeTool(
             ok: true,
             found: plan.groups.length > 0,
             summary: plan.groups.length
-              ? `${plan.groups.length} cluster(s) from ${plan.analyzedTabs} tab(s)`
-              : `no clusters >= ${plan.threshold} across ${plan.analyzedTabs} tab(s)`,
+              ? `${noun(plan.groups.length, "cluster")} from ${noun(plan.analyzedTabs, "tab")}`
+              : `no clusters >= ${plan.threshold} across ${noun(plan.analyzedTabs, "tab")}`,
             data: {
               mode: "cluster_preview",
               threshold: plan.threshold,
@@ -823,8 +830,8 @@ export async function executeTool(
             ok: true,
             found: plan.pairs.length > 0,
             summary: plan.pairs.length
-              ? `${plan.pairs.length} near-duplicate pair(s) (cosine similarity)`
-              : `0 near-duplicates across ${plan.analyzedTabs} tab(s)`,
+              ? `${noun(plan.pairs.length, "near-duplicate pair")} (cosine similarity)`
+              : `0 near-duplicates across ${noun(plan.analyzedTabs, "tab")}`,
             data: {
               mode: "find_semantic_duplicates",
               embeddingSpace: plan.embeddingSpace,

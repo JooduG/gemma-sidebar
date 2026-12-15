@@ -870,12 +870,10 @@ footer[data-busy="true"] .console-pill {
   color: var(--color-frozen);
 }
 
-/* NOTE: split-row sizing lives here (not with .drawer-grid above) so the
+/* NOTE: split-sizing lives here (not with .drawer-grid above) so the
    lower-specificity base rules precede these — stylelint
-   no-descending-specificity. One dropdown left, two controls right; the
-   context slot absorbs the free space. All three share
-   --drawer-control-width so buttons match dropdowns. */
-.drawer-grid > .context-slot,
+   no-descending-specificity. The context slot grows with its label
+   (Selection, Tab Group, @Tab) while combos/toggles stay uniform. */
 .drawer-grid .combo-btn,
 .drawer-grid .inline-toggle {
   flex: 0 1 var(--drawer-control-width);
@@ -883,6 +881,8 @@ footer[data-busy="true"] .console-pill {
 }
 
 .drawer-grid > .context-slot {
+  flex: 1 1 auto;
+  min-width: 0;
   margin-right: auto;
 }
 

@@ -7,6 +7,17 @@ import { renderMarkdownToFragment } from "./render.js";
 import { focusTab } from "./tabs.js";
 import { createIcon } from "./ui.js";
 
+// Bar tint per message kind: the inset bar rides the message tint while
+// the headline stays a plain eyebrow (no pill, no wash).
+const TINT_BY_CLASS = Object.freeze({
+  "is-gemma": "var(--color-blue)",
+  "is-zero": "var(--color-teal)",
+  "is-write": "var(--color-purple)",
+  "is-rewrite": "var(--color-pink)",
+  "is-warn": "var(--color-yellow)",
+  "is-danger": "var(--color-red)",
+});
+
 export function createFeedController({ feedEl, lightbox, onStatus = null }) {
   function scrollFeedToBottom() {
     feedEl.scrollTop = feedEl.scrollHeight;
@@ -16,6 +27,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
     role = "ai",
     engine = "gemma",
     badge = "",
+    badgeClass = null,
     text = "",
     meta = "",
     imageUrl = null,
@@ -23,15 +35,19 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
   }) {
     const msgEl = document.createElement("article");
     msgEl.className = `msg ui-panel stack ${role}`;
-    // The inset bar rides --tint: blue for Gemma, teal for zero-token
-    // cards (user keeps the frozen default; notice/error set theirs
-    // in CSS).
-    if (role === "ai") {
-      msgEl.style.setProperty(
-        "--tint",
-        engine === "zero-token" ? "var(--color-teal)" : "var(--color-blue)",
-      );
-    }
+    // The inset bar rides the message tint (user keeps the frozen
+    // default; notice/error set theirs in CSS).
+    const tintClass =
+      badgeClass ||
+      (engine === "zero-token"
+        ? "is-zero"
+        : engine === "notice"
+          ? "is-warn"
+          : "is-gemma");
+    msgEl.style.setProperty(
+      "--tint",
+      TINT_BY_CLASS[tintClass] || "var(--color-frozen)",
+    );
 
     let badgeEl = null;
     let bridgeTagEl = null;
@@ -336,6 +352,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
 
   function postZeroTokenCard({
     badge,
+    badgeClass = "is-zero",
     markdown,
     meta = "",
     sources = [],
@@ -345,6 +362,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       role: "ai",
       engine: "zero-token",
       badge,
+      badgeClass,
       text: "",
       meta,
     });

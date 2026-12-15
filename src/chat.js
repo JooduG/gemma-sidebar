@@ -54,25 +54,29 @@ const SCOPE_LABELS = Object.freeze({
 const MODE_CONFIG = Object.freeze({
   chat: {
     cta: "Send",
-    placeholder: "Ask Gemma 4… (@ tab, Ctrl+V image)",
+    placeholder: "Ask Gemma… (@ tab, Ctrl+V image)",
+    badgeClass: "is-gemma",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
   },
   summarize: {
     cta: "Summarize",
     placeholder: "Optional focus (e.g. dates & numbers)…",
+    badgeClass: "is-zero",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
   },
   write: {
     cta: "Write",
     placeholder: "What should Writer draft? (@ reference tab)",
+    badgeClass: "is-write",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
   },
   rewrite: {
     cta: "Rewrite",
     placeholder: "Paste text or optional rewrite note…",
+    badgeClass: "is-rewrite",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
   },
@@ -697,7 +701,7 @@ export function createChatController({
     const aiMsg = appendMessage({
       role: "ai",
       engine: "gemma",
-      badge: "Gemma 4",
+      badge: "Gemma",
       text: "Thinking locally…",
     });
 
@@ -977,8 +981,8 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: "Write",
+        badgeClass: cfg.badgeClass,
         text: "Drafting locally…",
-        meta: `Writer`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1075,8 +1079,8 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: `${taskOpts.label}`,
+        badgeClass: cfg.badgeClass,
         text: "Running local OCR…",
-        meta: `OCR → ${taskOpts.label}`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1090,9 +1094,6 @@ export function createChatController({
         if (res.kind === "notice") return res;
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
         aiMsg.setMarkdown(res.text || "Empty result.");
-        aiMsg.setMeta(
-          `OCR (${res.ocr?.blockCount || 0} blocks) → ${taskOpts.label} (${taskOpts.lenLabel})`,
-        );
       });
       return;
     }
@@ -1125,6 +1126,7 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: `${taskOpts.label} · Map-Reduce`,
+        badgeClass: cfg.badgeClass,
         text: `Summarizing ${targetTabs.length} tabs locally…`,
         meta: `Map-Reduce (${targetTabs.length} tabs)`,
       });
@@ -1225,8 +1227,8 @@ export function createChatController({
       role: "ai",
       engine: "zero-token",
       badge: `${taskOpts.label}`,
+      badgeClass: cfg.badgeClass,
       text: "Running locally…",
-      meta: `${taskOpts.label}`,
     });
 
     await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1246,9 +1248,6 @@ export function createChatController({
         aiMsg.setMarkdown(res.text || "Empty result returned.");
       }
       if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
-      aiMsg.setMeta(
-        `${taskOpts.label} (${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""}`,
-      );
     });
   }
 
