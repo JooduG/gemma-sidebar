@@ -18,6 +18,8 @@ import { buildProofreadDiffSegments } from "./render.js";
 // Single normalization table for the two shared <select> vocabularies
 // (writer/rewriter tone, standard/rewriter length). One lookup each,
 // instead of four parallel maps saying the same thing.
+const summaryCache = new Map();
+
 const STYLE_TABLE = {
   tones: {
     formal: { writer: "formal", rewriter: "more-formal" },
@@ -68,7 +70,7 @@ async function fitTextToQuota(instance, text, runOpts = {}) {
     };
   }
 
-  const budget = Math.max(64, Math.floor(quota * 0.9));
+  const budget = Math.max(1, Math.floor(quota * 0.9));
   let candidate = text;
   let usage = null;
   let trimmed = false;
@@ -83,7 +85,10 @@ async function fitTextToQuota(instance, text, runOpts = {}) {
       return { text: candidate, quota, usage, trimmed };
     }
     const ratio = (budget / usage) * 0.92;
-    const nextLen = Math.max(200, Math.floor(candidate.length * ratio));
+    const nextLen = Math.max(
+      1,
+      Math.min(candidate.length - 1, Math.floor(candidate.length * ratio)),
+    );
     if (nextLen >= candidate.length) break;
     candidate = candidate.slice(0, nextLen);
     trimmed = true;
@@ -103,30 +108,82 @@ async function runStreamingTaskSession({
   getStream,
   signal,
   onChunk,
+  onStatus,
 }) {
   const avail = await api.availability(availabilityOptions);
   if (avail === "unavailable") {
     throw new Error(`${apiName} is unavailable for these options.`);
   }
-  if (avail === "downloadable" && !allowDownload) {
+  if (avail !== "available") {
     return {
-      notice: `${apiName} model download is required. Click to start the download.`,
+      notice:
+        avail === "downloading"
+          ? `${apiName} model is downloading.`
+          : `${apiName} model needs to be downloaded.`,
+      prepareModel: allowDownload
+        ? async (onStatus) => {
+            const prepared = await api.create({
+              ...availabilityOptions,
+              monitor: attachProgress(apiName, onStatus),
+            });
+            prepared.destroy?.();
+          }
+        : null,
       text: "",
       trimmed: false,
     };
   }
 
+  signal?.throwIfAborted();
   const instance = await api.create(createOptions);
   try {
+    const collect = async (input, progress) => {
+      signal?.throwIfAborted();
+      let output = "";
+      for await (const chunk of getStream(instance, input, runOpts)) {
+        signal?.throwIfAborted();
+        output += chunk;
+        progress?.(output);
+      }
+      signal?.throwIfAborted();
+      return output;
+    };
     const fitted = await fitTextToQuota(instance, text, runOpts);
-    const stream = getStream(instance, fitted.text, runOpts);
-    let output = "";
-    for await (const chunk of stream) {
-      if (signal?.aborted) break;
-      output += chunk;
-      onChunk?.(output);
+    if (!fitted.trimmed || apiName !== "Summarizer") {
+      return {
+        notice: null,
+        text: await collect(fitted.text, onChunk),
+        trimmed: fitted.trimmed,
+      };
     }
-    return { notice: null, text: output, trimmed: fitted.trimmed };
+    let remaining = text;
+    const parts = [];
+    while (remaining.trim() && parts.length < 40) {
+      signal?.throwIfAborted();
+      const piece = await fitTextToQuota(instance, remaining, runOpts);
+      let length = piece.text.length;
+      if (piece.trimmed) {
+        const boundary =
+          Math.max(piece.text.lastIndexOf("\n"), piece.text.lastIndexOf(". ")) +
+          1;
+        if (boundary >= length * 0.65) length = boundary;
+      }
+      if (!length)
+        throw new Error("The summary context leaves no room for article text.");
+      onStatus?.(`Summarizing article section ${parts.length + 1}…`);
+      parts.push(await collect(remaining.slice(0, length)));
+      remaining = remaining.slice(length);
+    }
+    const joined = parts.join("\n\n");
+    const synthesis = await fitTextToQuota(instance, joined, runOpts);
+    const output = synthesis.trimmed ? joined : await collect(joined, onChunk);
+    return {
+      notice: null,
+      text: remaining.trim()
+        ? output + "\n\n*Partial: the article exceeded the processing limit.*"
+        : output,
+      trimmed: Boolean(remaining.trim()),
+    };
   } finally {
     instance.destroy?.();
   }
@@ -194,6 +251,8 @@ export async function runDedicatedTask({
   length = "medium",
   lang = "en",
   allowDownload = true,
+  sourceLanguage = "auto",
+  cacheSummary = false,
   signal = null,
   onChunk = null,
   onStatus = null,
@@ -206,11 +265,15 @@ export async function runDedicatedTask({
   const monitor = attachProgress("on-device model", onStatus);
 
   // Detect Swedish before running English-only task APIs
-  const mainLang = await detectLanguage(text, { onStatus });
+  const mainLang =
+    sourceLanguage === "auto"
+      ? await detectLanguage(text, { onStatus, signal })
+      : { lang: sourceLanguage, isSwedish: sourceLanguage === "sv" };
   const ctxLang = steeringContext
-    ? await detectLanguage(steeringContext, { onStatus })
+    ? await detectLanguage(steeringContext, { onStatus, signal })
     : { isSwedish: false };
 
+  signal?.throwIfAborted();
   if (task === "proofread") {
     if (mainLang.isSwedish) {
       return {
@@ -231,7 +294,7 @@ export async function runDedicatedTask({
     if (avail === "unavailable") {
       throw new Error(`Proofreader is unavailable for language "${lang}".`);
     }
-    if (avail === "downloadable" && !allowDownload) {
+    if (avail !== "available" && !allowDownload) {
       return {
         kind: "notice",
         text: "Proofreader model download is required. Click to start the download.",
@@ -273,75 +336,59 @@ export async function runDedicatedTask({
   // Bridge Swedish input (or Swedish steering context) transparently via local Translator
   let workingText = text;
   let workingContext = steeringContext;
-  const bridgeOutputToSv = mainLang.isSwedish;
-  const needsSvBridge = mainLang.isSwedish || ctxLang.isSwedish;
+  const nativeSwedish =
+    task === "summarize" &&
+    mainLang.isSwedish &&
+    (!steeringContext ||
+      ctxLang.isSwedish ||
+      /^Webpage title: [^|]+$/.test(steeringContext)) &&
+    (await globalThis.Summarizer?.availability?.({
+      type: summaryType,
+      format: "markdown",
+      length: standardLen,
+      expectedInputLanguages: ["sv"],
+      outputLanguage: "sv",
+      ...(steeringContext ? { expectedContextLanguages: ["sv"] } : {}),
+    }).catch(() => "unavailable")) === "available";
+  signal?.throwIfAborted();
+  const bridgeOutputToSv = mainLang.isSwedish && !nativeSwedish;
+  const needsSvBridge =
+    !nativeSwedish && (mainLang.isSwedish || ctxLang.isSwedish);
 
   if (needsSvBridge) {
-    onStatus?.("Swedish detected · preparing local SV↔EN translator...");
-    let translatorReady = false;
-
-    if (allowDownload) {
-      const warm = await warmSwedishTranslators({ onStatus });
-      if (warm.needsUserGesture) {
-        return {
-          kind: "notice",
-          needsUserGesture: true,
-          retryable: true,
-          text:
-            warm.error ||
-            "Swedish detected, and Chrome needs a direct click to download the local EN↔SV translator. Click below to start the download.",
-          bridgedFromSv: false,
-        };
-      }
-      translatorReady = warm.ready;
-    } else {
-      translatorReady = true;
+    const translationOptions = { onlyIfAvailable: true, onStatus, signal };
+    const missingPack = () => ({
+      kind: "notice",
+      text: "Swedish input needs the local SV↔EN language packs.",
+      prepareModel: allowDownload
+        ? async (onStatus) => {
+            const warm = await warmSwedishTranslators({ onStatus });
+            if (!warm.ready)
+              throw new Error(
+                warm.error || "Swedish language packs are unavailable.",
+              );
+          }
+        : null,
+      bridgedFromSv: false,
+    });
+    if (mainLang.isSwedish) {
+      onStatus?.("Translating Swedish input locally…");
+      workingText = await translateText(text, "sv", "en", translationOptions);
+      if (!workingText) return missingPack();
     }
-
-    if (translatorReady) {
-      try {
-        if (mainLang.isSwedish) {
-          onStatus?.("Swedish detected · translating SV → EN...");
-          const translatedMain = await translateText(workingText, "sv", "en", {
-            preserveMarkdown: false,
-            onlyIfAvailable: !allowDownload,
-            onStatus,
-            signal,
-          });
-          if (translatedMain) workingText = translatedMain;
-        }
-        if (ctxLang.isSwedish && workingContext) {
-          const translatedCtx = await translateText(
-            workingContext,
-            "sv",
-            "en",
-            {
-              preserveMarkdown: false,
-              onlyIfAvailable: !allowDownload,
-              onStatus,
-              signal,
-            },
-          );
-          if (translatedCtx) workingContext = translatedCtx;
-        }
-        onStatus?.(`Running ${task} locally in EN...`);
-      } catch (err) {
-        if (isUserGestureError(err)) {
-          return {
-            kind: "notice",
-            needsUserGesture: true,
-            retryable: true,
-            text: err.message,
-            bridgedFromSv: false,
-          };
-        }
-        throw err;
-      }
+    if (ctxLang.isSwedish && steeringContext) {
+      workingContext = await translateText(
+        steeringContext,
+        "sv",
+        "en",
+        translationOptions,
+      );
+      if (!workingContext) return missingPack();
     }
   }
 
   const streamChunk = bridgeOutputToSv ? null : onChunk;
-  const taskLang = needsSvBridge ? "en" : lang;
+  const taskLang = nativeSwedish ? "sv" : needsSvBridge ? "en" : lang;
   const runOpts = {
     ...(workingContext ? { context: workingContext } : {}),
     ...(signal ? { signal } : {}),
@@ -366,6 +413,27 @@ export async function runDedicatedTask({
     taskLang,
     workingContext,
   });
+  let cacheKey;
+  if (task === "summarize" && cacheSummary && globalThis.crypto?.subtle) {
+    const input = JSON.stringify([
+      text,
+      steeringContext,
+      sourceLanguage,
+      summaryType,
+      standardLen,
+      taskLang,
+      nativeSwedish,
+    ]);
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(input),
+    );
+    cacheKey = new Uint8Array(digest).join(".");
+    signal?.throwIfAborted();
+    const cached = summaryCache.get(cacheKey);
+    if (cached && cached.expires > Date.now())
+      return { ...cached.result, cached: true };
+  }
   const sessionResult = await runStreamingTaskSession({
     api,
     apiName: def.apiName,
@@ -381,12 +449,14 @@ export async function runDedicatedTask({
     getStream: (inst, input, opts) => inst[def.streamMethod](input, opts),
     signal,
     onChunk: streamChunk,
+    onStatus,
   });
 
   if (sessionResult.notice) {
     return {
       kind: "notice",
       text: sessionResult.notice,
+      prepareModel: sessionResult.prepareModel,
       bridgedFromSv: false,
     };
   }
@@ -402,7 +472,7 @@ export async function runDedicatedTask({
     try {
       const translatedOut = await translateText(englishResult, "en", "sv", {
         preserveMarkdown: true,
-        onlyIfAvailable: !allowDownload,
+        onlyIfAvailable: true,
         onStatus,
         onProgressText: onChunk,
         signal,
@@ -410,6 +480,10 @@ export async function runDedicatedTask({
       if (translatedOut) {
         finalText = translatedOut;
         bridgedFromSv = true;
+      } else {
+        finalText =
+          "*English result: Swedish output translation was unavailable.*\n\n" +
+          englishResult;
       }
     } catch (err) {
       if (isUserGestureError(err)) {
@@ -425,7 +499,25 @@ export async function runDedicatedTask({
     }
   }
 
-  return { kind: "markdown", text: finalText, trimmed, bridgedFromSv };
+  const result = {
+    kind: "markdown",
+    text: finalText,
+    trimmed,
+    bridgedFromSv,
+    lang: bridgedFromSv ? "sv" : taskLang,
+  };
+  if (
+    cacheKey &&
+    !signal?.aborted &&
+    !trimmed &&
+    (!bridgeOutputToSv || bridgedFromSv)
+  ) {
+    summaryCache.delete(cacheKey);
+    if (summaryCache.size >= 12)
+      summaryCache.delete(summaryCache.keys().next().value);
+    summaryCache.set(cacheKey, { result, expires: Date.now() + 120000 });
+  }
+  return result;
 }
 
 // ---------- Headless Helpers for Compaction, Group Naming & OCR → Writing ----------
@@ -501,6 +593,7 @@ export async function ocrToWriting(
     tone = "neutral",
     length = "medium",
     lang = "en",
+    sourceLanguage = "auto",
     signal = null,
     onChunk = null,
     onStatus = null,
@@ -533,6 +626,7 @@ export async function ocrToWriting(
     };
   }
 
+  signal?.throwIfAborted();
   const effectiveTask = ["summarize", "rewrite", "proofread"].includes(task)
     ? task
     : "summarize";
@@ -546,6 +640,7 @@ export async function ocrToWriting(
     tone,
     length,
     lang,
+    sourceLanguage,
     signal,
     onChunk,
     onStatus,

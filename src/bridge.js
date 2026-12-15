@@ -51,17 +51,31 @@ export function attachProgress(label, onStatus) {
 
 // ---------- Local Language Detection (EN / SV) ----------
 
+const DETECTOR_OPTIONS = { expectedInputLanguages: ["en", "sv"] };
+
+export async function prepareLanguageDetector(onStatus) {
+  if (!globalThis.LanguageDetector)
+    throw new Error(
+      "Language detection is unavailable in this profile. Choose a source language manually.",
+    );
+  const detector = await LanguageDetector.create({
+    ...DETECTOR_OPTIONS,
+    monitor: attachProgress("language detector", onStatus),
+  });
+  detectorPromise = Promise.resolve(detector);
+}
+
 async function getLanguageDetector(onStatus = null) {
   if (typeof LanguageDetector === "undefined") return null;
 
   if (!detectorPromise) {
     detectorPromise = (async () => {
       const opts = {
-        expectedInputLanguages: ["en", "sv"],
+        ...DETECTOR_OPTIONS,
         monitor: attachProgress("language detector", onStatus),
       };
       const avail = await LanguageDetector.availability(opts);
-      if (avail === "unavailable") {
+      if (avail !== "available") {
         detectorPromise = null;
         return null;
       }
@@ -76,7 +90,11 @@ async function getLanguageDetector(onStatus = null) {
   return detectorPromise;
 }
 
-export async function detectLanguage(text = "", { onStatus = null } = {}) {
+export async function detectLanguage(
+  text = "",
+  { onStatus = null, signal = null } = {},
+) {
+  signal?.throwIfAborted();
   const sample = String(text || "")
     .replace(FENCED_CODE_RE, " ")
     .replace(INLINE_CODE_RE, " ")
@@ -91,6 +109,7 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
 
   const hasSwedishChars = /[åäöÅÄÖ]/.test(sample);
   const detector = await getLanguageDetector(onStatus);
+  signal?.throwIfAborted();
 
   if (!detector) {
     const swedishCharMatches = sample.match(/[åäöÅÄÖ]/g) || [];
@@ -100,6 +119,7 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
 
   try {
     const results = await detector.detect(sample);
+    signal?.throwIfAborted();
     if (!Array.isArray(results) || !results.length) {
       return { lang: "en", confidence: 0, isSwedish: false };
     }
@@ -130,6 +150,7 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
       isSwedish,
     };
   } catch (err) {
+    signal?.throwIfAborted();
     console.warn("[Bridge] Language detection failed:", err);
     return { lang: "en", confidence: 0, isSwedish: false };
   }
@@ -137,7 +158,7 @@ export async function detectLanguage(text = "", { onStatus = null } = {}) {
 
 // ---------- Local EN ↔ SV Translator ----------
 
-async function getTranslator(
+export async function getTranslator(
   sourceLanguage,
   targetLanguage,
   { onlyIfAvailable = false, onStatus = null } = {},
@@ -229,11 +250,49 @@ async function runTranslatePiece(translator, piece, signal = null) {
   if (signal?.aborted) {
     throw new DOMException("Aborted", "AbortError");
   }
+  const measure = translator.measureInputUsage?.bind(translator);
+  const limit = translator.inputQuota;
+  const divide = async () => {
+    const middle = Math.floor(piece.length / 2);
+    if (!middle)
+      throw new DOMException(
+        "Translation input exceeds the model budget.",
+        "QuotaExceededError",
+      );
+    const boundary = Math.max(
+      piece.lastIndexOf("\n", middle),
+      piece.lastIndexOf(" ", middle),
+    );
+    const split =
+      boundary > middle / 2 && boundary + 1 < piece.length
+        ? boundary + 1
+        : middle;
+    return (
+      (
+        await runTranslatePiece(translator, piece.slice(0, split), signal)
+      ).trimEnd() +
+      " " +
+      (
+        await runTranslatePiece(translator, piece.slice(split), signal)
+      ).trimStart()
+    );
+  };
+  if (measure && Number.isFinite(limit)) {
+    try {
+      if ((await measure(piece)) > limit) return divide();
+    } catch (error) {
+      if (error.name === "QuotaExceededError") return divide();
+      throw error;
+    }
+  }
+  signal?.throwIfAborted();
   try {
     return signal
       ? await translator.translate(piece, { signal })
       : await translator.translate(piece);
   } catch (err) {
+    signal?.throwIfAborted();
+    if (err?.name === "QuotaExceededError") return divide();
     if (err?.name === "TypeError" && signal) {
       return translator.translate(piece);
     }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { extractChecklist } from "../src/ai-extras.js";
 import { createLlmController } from "../src/llm.js";
 import { executeTool } from "../src/tools.js";
 import {
@@ -368,5 +369,79 @@ test("webmcp: pins the sending tab, rejects guessed tabs and rechecks registry a
     if (oldLocation) Object.defineProperty(globalThis, "location", oldLocation);
     else delete globalThis.location;
     globalThis.chrome = oldChrome;
+  }
+});
+
+test("writing: background summaries do not join a model download", async () => {
+  const original = globalThis.Summarizer;
+  globalThis.Summarizer = {
+    availability: async () => "downloading",
+    create() {
+      throw new Error("unexpected create");
+    },
+  };
+  try {
+    const result = await runDedicatedTask({
+      task: "summarize",
+      text: "Some text",
+      sourceLanguage: "en",
+      allowDownload: false,
+    });
+    assert.equal(result.kind, "notice");
+    assert.equal(result.prepareModel, null);
+  } finally {
+    globalThis.Summarizer = original;
+  }
+});
+
+test("writing: article sections include the end of a long source", async () => {
+  const original = globalThis.Summarizer;
+  const inputs = [];
+  globalThis.Summarizer = {
+    availability: async () => "available",
+    create: async () => ({
+      inputQuota: 160,
+      measureInputUsage: async (text) => text.length,
+      async *summarizeStreaming(text) {
+        inputs.push(text);
+        assert.ok(text.length <= 160);
+        yield "Points";
+      },
+      destroy() {},
+    }),
+  };
+  try {
+    const result = await runDedicatedTask({
+      task: "summarize",
+      text: "Paragraph here.\n".repeat(30) + "FINAL SECTION",
+      sourceLanguage: "en",
+    });
+    assert.equal(result.trimmed, false);
+    assert.ok(inputs.some((input) => input.endsWith("FINAL SECTION")));
+  } finally {
+    globalThis.Summarizer = original;
+  }
+});
+
+test("checklist extraction constrains and validates output", async () => {
+  const original = globalThis.LanguageModel;
+  let destroyed = false;
+  globalThis.LanguageModel = {
+    availability: async () => "available",
+    create: async () => ({
+      async prompt(_input, options) {
+        assert.equal(options.responseConstraint.type, "object");
+        return JSON.stringify({ items: ["Review draft"] });
+      },
+      destroy() {
+        destroyed = true;
+      },
+    }),
+  };
+  try {
+    assert.deepEqual(await extractChecklist("Review draft"), ["Review draft"]);
+    assert.equal(destroyed, true);
+  } finally {
+    globalThis.LanguageModel = original;
   }
 });

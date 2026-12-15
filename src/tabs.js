@@ -99,12 +99,18 @@ export async function getTabTextById(
     return "";
   }
 
-  const perFrameCap = Math.min(8000, Math.max(2000, maxChars));
+  const perFrameCap = Math.min(80001, Math.max(2000, maxChars));
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
-      args: [perFrameCap],
-      func: (cap) => (document.body?.innerText || "").trim().slice(0, cap),
+      args: [perFrameCap, maxChars > 12000],
+      func: (cap, preferArticle) => {
+        const article =
+          preferArticle && document.querySelector("article, main");
+        return (article?.innerText || document.body?.innerText || "")
+          .trim()
+          .slice(0, cap);
+      },
     });
 
     const ordered = results

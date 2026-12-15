@@ -151,20 +151,41 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
     feedEl.appendChild(msgEl);
     scrollFeedToBottom();
 
+    let frame = null;
+    function cancelPending() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+    }
+    function renderMarkdown() {
+      cancelPending();
+      bodyEl.replaceChildren(renderMarkdownToFragment(rawText));
+      scrollFeedToBottom();
+    }
     return {
       el: msgEl,
+      setLanguage(lang) {
+        bodyEl.lang = lang || "";
+      },
+      setStreamingMarkdown(md) {
+        rawText = String(md ?? "");
+        frame ??= requestAnimationFrame(renderMarkdown);
+      },
+      flushMarkdown() {
+        if (frame !== null) renderMarkdown();
+      },
       body: bodyEl,
       setMarkdown(md) {
         rawText = String(md ?? "");
-        bodyEl.replaceChildren(renderMarkdownToFragment(rawText));
-        scrollFeedToBottom();
+        renderMarkdown();
       },
       setText(plain) {
+        cancelPending();
         rawText = String(plain ?? "");
         bodyEl.textContent = rawText;
         scrollFeedToBottom();
       },
       setError(errText) {
+        cancelPending();
         rawText = String(errText ?? "");
         msgEl.classList.add("error");
         statusLineEl?.remove();

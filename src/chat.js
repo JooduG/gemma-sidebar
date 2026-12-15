@@ -3,6 +3,10 @@
 // Unified Context + Capture + Scope Popover, and Shared Zero-Token Task Runner.
 
 import {
+  detectLanguage,
+  getTranslator,
+  prepareLanguageDetector,
+  translateText,
   extractTextFromBlob,
   isUserGestureError,
   warmSwedishTranslators,
@@ -26,6 +30,13 @@ import {
 import { createCaptureTrayController } from "./chat-capture.js";
 import { createFeedController } from "./chat-feed.js";
 import { createMentionController } from "./chat-mention.js";
+import {
+  cropView,
+  extractStructured,
+  prepareChatModel,
+  readTranscript,
+  writeTranscript,
+} from "./ai-extras.js";
 import { isCrashBreakerError } from "./llm.js";
 import { getTabTopChunks } from "./semantic.js";
 import {
@@ -198,7 +209,19 @@ export function createChatController({
   const composerInput = document.getElementById("composerInput");
   const runBtn = document.getElementById("runBtn");
 
+  const sourceLanguage = document.getElementById("sourceLanguageSelect");
+  const targetLanguage = document.getElementById("translationLanguageSelect");
+  const summarySynthesis = document.getElementById("summarySynthesisInput");
+
+  const rememberChat = document.getElementById("rememberChatInput");
+  let transcript = readTranscript();
+  rememberChat.checked = transcript !== null;
+  let keptView = null;
   const allControls = [
+    rememberChat,
+    sourceLanguage,
+    targetLanguage,
+    summarySynthesis,
     modeOptionsToggleBtn,
     ...modeTabBtns,
     contextTrigger,
@@ -528,6 +551,7 @@ export function createChatController({
 
   function setBusy(busy) {
     isBusy = busy;
+    chatFeed.setAttribute("aria-busy", String(busy));
     for (const ctl of allControls) {
       if (ctl) ctl.disabled = busy;
     }
@@ -680,7 +704,11 @@ export function createChatController({
 
   // ---------- 1. Gemma 4 Chat ----------
 
-  async function runGemmaChat(promptText, captureAsset = null) {
+  async function runGemmaChat(
+    promptText,
+    captureAsset = null,
+    comparison = null,
+  ) {
     const cleanPrompt = String(promptText || "").trim();
     if (!cleanPrompt || isBusy) return;
 
@@ -714,6 +742,8 @@ export function createChatController({
     setBusy(true);
 
     let bitmap = null;
+    let secondBitmap = null;
+    let ocrOnly = false;
     const sourceTabMap = new Map(
       attachedSnapshot.map((c) => [
         c.tabId,
@@ -728,6 +758,7 @@ export function createChatController({
 
       if (captureAsset?.blob) {
         bitmap = await createImageBitmap(captureAsset.blob);
+        if (comparison) secondBitmap = await createImageBitmap(comparison);
         const ctx = await extractCaptureContext(captureAsset, {
           maxChars: 5500,
           onStatus: (m) => aiMsg.setStatusLine(m),
@@ -740,6 +771,13 @@ export function createChatController({
             role: "user",
             content: [
               { type: "text", value: textPart },
+              ...(secondBitmap
+                ? [
+                    { type: "text", value: "Image A (kept view):" },
+                    { type: "image", value: secondBitmap },
+                    { type: "text", value: "Image B (current view):" },
+                  ]
+                : []),
               { type: "image", value: bitmap },
             ],
           },
@@ -747,7 +785,9 @@ export function createChatController({
       } else {
         const contextBlocks = [];
 
-        if (attachedSnapshot.length) {
+        if (scope === "prompt" && !attachedSnapshot.length) {
+          // Prompt-only conversations do not include page content.
+        } else if (attachedSnapshot.length) {
           aiMsg.setStatusLine(
             `Pulling top chunks from ${attachedSnapshot.length} tab(s)…`,
           );
@@ -828,7 +868,7 @@ export function createChatController({
           : cleanPrompt;
       }
 
-      const turnResult = await llm.runTurn({
+      const turnArgs = {
         payload,
         userSummaryText: cleanPrompt,
         webMcpContext: {
@@ -847,7 +887,7 @@ export function createChatController({
             `Auto-compacted earlier context (${formatTokenCount(ev.beforeUsage)} → ${formatTokenCount(ev.afterUsage)} tokens) with the local Summarizer.`,
             { badge: "Context Compacted" },
           ),
-        onChunk: (fullText) => aiMsg.setMarkdown(fullText),
+        onChunk: (fullText) => aiMsg.setStreamingMarkdown(fullText),
         onToolStart: (toolName, args) => ({
           toolName,
           step: aiMsg.addToolStep(toolName, args),
@@ -875,8 +915,51 @@ export function createChatController({
             danger: true,
             signal,
           }),
-      });
+      };
+      let turnResult;
+      try {
+        turnResult = await llm.runTurn(turnArgs);
+      } catch (err) {
+        if (
+          !bitmap ||
+          info.agentEnabled ||
+          signal.aborted ||
+          !["NotSupportedError", "TypeError"].includes(err.name) ||
+          comparison
+        )
+          throw err;
+        const { text } = await extractTextFromBlob(captureAsset.blob, {
+          maxChars: 5500,
+        });
+        if (!text) throw err;
+        aiMsg.setMeta("OCR only · no visual analysis");
+        ocrOnly = true;
+        turnResult = await llm.runTurn({
+          ...turnArgs,
+          needsImage: false,
+          payload:
+            cleanPrompt + "\n\nOCR text only (not visual input):\n" + text,
+        });
+      }
 
+      if (
+        transcript &&
+        !llm.getSessionInfo().agentEnabled &&
+        !captureAsset &&
+        !attachedSnapshot.length &&
+        !hasActiveSelectionOverride() &&
+        scope === "prompt" &&
+        !turnResult.aborted &&
+        turnResult.text
+      ) {
+        transcript = transcript
+          .concat([
+            { role: "user", text: cleanPrompt.slice(0, 4000) },
+            { role: "assistant", text: turnResult.text.slice(0, 6000) },
+          ])
+          .slice(-24);
+        writeTranscript(transcript);
+      }
       if (turnResult.aborted && !turnResult.text) {
         aiMsg.setText("Stopped.");
       } else if (!turnResult.text?.trim()) {
@@ -887,14 +970,28 @@ export function createChatController({
         aiMsg.setSources([...sourceTabMap.values()].slice(0, 8));
       }
 
+      aiMsg.flushMarkdown();
+      if (turnResult.aborted && turnResult.text)
+        aiMsg.setMeta("Stopped · partial result");
       const q = turnResult.quota || llm.getQuota();
-      if (q.inputUsage !== null) {
+      if (!ocrOnly && !turnResult.aborted && q.inputUsage !== null) {
         aiMsg.setMeta(
           `Context ${formatTokenCount(q.inputUsage)} / ${formatTokenCount(q.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT)} (${q.percent}%)`,
         );
       }
     } catch (err) {
-      if (isCrashBreakerError(err)) {
+      if (composerInput.value === "") {
+        composerInput.value = cleanPrompt;
+        autoResizeInput();
+      }
+      if (err?.name === "NotAllowedError") {
+        aiMsg.el.remove();
+        postNotice("The chat model is not ready. Prepare it before retrying.", {
+          badge: "Local model",
+          retryLabel: "Prepare model",
+          retryAction: () => showModelStatus(true),
+        });
+      } else if (isCrashBreakerError(err)) {
         aiMsg.el.remove();
         postNotice(err.message, { badge: "Chrome Model Recovery" });
       } else if (signal.aborted) {
@@ -909,7 +1006,9 @@ export function createChatController({
         aiMsg.setError(`Error: ${err?.message || String(err)}`);
       }
     } finally {
+      aiMsg.flushMarkdown();
       bitmap?.close();
+      secondBitmap?.close();
       activeAbortController = null;
       setBusy(false);
       setStatus("");
@@ -942,8 +1041,33 @@ export function createChatController({
       if (res?.kind === "notice") {
         aiMsg.el.remove();
         postNotice(res.text, {
-          badge: res.needsUserGesture ? "Language Pack" : "Notice",
-          retryAction: res.needsUserGesture ? retryAction : null,
+          badge: res.prepareModel
+            ? "Local model"
+            : res.needsUserGesture
+              ? "Language Pack"
+              : "Notice",
+          retryLabel:
+            res.prepareModel || res.needsUserGesture
+              ? "Download / retry"
+              : undefined,
+          retryAction: res.prepareModel
+            ? async (notice) => {
+                if (isBusy) return;
+                setBusy(true);
+                try {
+                  await res.prepareModel((message) =>
+                    notice.setStatusLine(message),
+                  );
+                  notice.setText("Model ready. Run the task again.");
+                } catch (error) {
+                  notice.setStatusLine(error.message);
+                } finally {
+                  setBusy(false);
+                }
+              }
+            : res.needsUserGesture
+              ? retryAction
+              : null,
         });
       }
     } catch (err) {
@@ -959,6 +1083,9 @@ export function createChatController({
       activeAbortController = null;
       setBusy(false);
       setStatus("");
+      aiMsg.flushMarkdown();
+      if (signal.aborted && aiMsg.el.isConnected)
+        aiMsg.setMeta("Stopped · partial result");
       aiMsg.setStatusLine("");
     }
   }
@@ -1064,12 +1191,13 @@ export function createChatController({
           length,
           signal,
           onStatus: (m) => aiMsg.setStatusLine(m),
-          onChunk: (partial) => aiMsg.setMarkdown(partial),
+          onChunk: (partial) => aiMsg.setStreamingMarkdown(partial),
         });
         if (res.kind === "notice") return res;
         if (signal.aborted && !res.text) {
           aiMsg.setText("Stopped.");
         } else {
+          aiMsg.setLanguage(res.lang);
           aiMsg.setBridged(Boolean(res.bridgedFromSv));
           aiMsg.setMarkdown(res.text || "Empty draft returned.");
           if (sourceTabs.length) aiMsg.setSources(sourceTabs);
@@ -1121,12 +1249,14 @@ export function createChatController({
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
         const res = await ocrToWriting(captureSnapshot.blob, {
           ...taskOpts,
+          sourceLanguage: sourceLanguage.value,
           context: typedText,
           signal,
           onStatus: (m) => aiMsg.setStatusLine(m),
-          onChunk: (partial) => aiMsg.setMarkdown(partial),
+          onChunk: (partial) => aiMsg.setStreamingMarkdown(partial),
         });
         if (res.kind === "notice") return res;
+        aiMsg.setLanguage(res.lang);
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
         aiMsg.setMarkdown(res.text || "Empty result.");
       });
@@ -1169,7 +1299,7 @@ export function createChatController({
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
         const readTabs = await readMultipleTabs(
           targetTabs.map((t) => t.id),
-          { maxCharsPerTab: 8000 },
+          { maxCharsPerTab: 80001 },
         );
         const sections = [];
         const sourceChips = [];
@@ -1199,7 +1329,8 @@ export function createChatController({
 
           const res = await runDedicatedTask({
             task: "summarize",
-            text: tabText,
+            text: tabText.slice(0, 80000),
+            sourceLanguage: sourceLanguage.value,
             context: [
               `Webpage title: ${tab.title}`,
               typedText ? `Focus: ${typedText}` : "",
@@ -1211,11 +1342,15 @@ export function createChatController({
             signal,
             onStatus: (m) => aiMsg.setStatusLine(m),
           });
-          if (res.kind === "notice" && res.needsUserGesture) return res;
+          if (
+            res.kind === "notice" &&
+            (res.needsUserGesture || res.prepareModel)
+          )
+            return res;
           if (res.bridgedFromSv) anyBridged = true;
           if (res.text?.trim()) {
             sections.push(
-              `#### ${truncate(tab.title || tab.url, 72)}${inactiveLabel}\n${res.text.trim()}`,
+              `#### ${truncate(tab.title || tab.url, 72)}${inactiveLabel}\n${res.text.trim()}${tabText.length > 80000 ? "\n\n*Partial: tab text exceeded the reading limit.*" : ""}`,
             );
             aiMsg.setMarkdown(sections.join("\n\n"));
           }
@@ -1228,6 +1363,24 @@ export function createChatController({
               : "No readable text found across the selected tabs.",
           );
         } else {
+          if (
+            summarySynthesis.checked &&
+            sections.length > 1 &&
+            !signal.aborted
+          ) {
+            const combined = await runDedicatedTask({
+              task: "summarize",
+              text: sections.join("\n\n"),
+              signal,
+              allowDownload: false,
+            });
+            if (combined.kind === "markdown")
+              aiMsg.setMarkdown(
+                [...sections, "#### Combined synthesis\n" + combined.text].join(
+                  "\n\n",
+                ),
+              );
+          }
           aiMsg.setBridged(anyBridged);
           aiMsg.setSources(sourceChips);
           aiMsg.setMeta(
@@ -1240,11 +1393,11 @@ export function createChatController({
 
     // Priority 3: Single source (@Tab -> Selection -> Active Tab/View -> Typed Text)
     const src = await resolveSingleSourceText({
-      maxChars: isSum ? 11000 : 4500,
+      maxChars: isSum ? 80001 : 4500,
       allowActiveTab: isSum || scope === "tab",
       allowTypedFallback: isSum || scope === "prompt",
       typedText,
-      onProgress: (m) => aiMsg.setStatusLine(m),
+      onProgress: setStatus,
     });
 
     if (!src.text.trim()) {
@@ -1272,18 +1425,30 @@ export function createChatController({
     await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
       const res = await runDedicatedTask({
         ...taskOpts,
-        text: src.text,
+        sourceLanguage: sourceLanguage.value,
+        text: isSum ? src.text.slice(0, 80000) : src.text,
+        cacheSummary:
+          isSum &&
+          src.sourceLabel === "This Tab" &&
+          src.text.length <= 80000 &&
+          !typedText,
         context: src.steeringContext,
         signal,
         onStatus: (m) => aiMsg.setStatusLine(m),
-        onChunk: (partial) => aiMsg.setMarkdown(partial),
+        onChunk: (partial) => aiMsg.setStreamingMarkdown(partial),
       });
       if (res.kind === "notice") return res;
       if (signal.aborted && !res.text) {
         aiMsg.setText("Stopped.");
       } else {
+        aiMsg.setLanguage(res.lang);
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
-        aiMsg.setMarkdown(res.text || "Empty result returned.");
+        aiMsg.setMarkdown(
+          (res.text || "Empty result returned.") +
+            (isSum && src.text.length > 80000
+              ? "\n\n*Partial: source exceeded the reading limit.*"
+              : ""),
+        );
       }
       if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
       aiMsg.setMeta(
@@ -1297,6 +1462,7 @@ export function createChatController({
   async function submitComposer() {
     if (activeAbortController) {
       activeAbortController.abort();
+      if (document.activeElement === runBtn) composerInput.focus();
       return;
     }
     if (isBusy) return;
@@ -1323,7 +1489,10 @@ export function createChatController({
       await runGemmaChat(text, asset);
       return;
     }
-    await runGemmaChat(text, null);
+    await runGemmaChat(
+      text,
+      scope === "view" && keptView ? { blob: keptView } : null,
+    );
   }
 
   // ---------- Event Wiring ----------
@@ -1361,6 +1530,9 @@ export function createChatController({
       return;
     }
     mode = nextMode;
+    if (nextMode === "chat" && !llm.getSessionInfo().agentEnabled) {
+      void llm.warmTextSession();
+    }
     modeOptionsOpen = false;
     for (const pop of document.querySelectorAll(":popover-open")) {
       pop.hidePopover();
@@ -1388,6 +1560,206 @@ export function createChatController({
     switchMode(nextBtn.dataset.mode);
   });
 
+  async function showModelStatus(download = false) {
+    if (isBusy) return;
+    const status = appendMessage({
+      badge: "Chat model",
+      text: "Checking local model…",
+    });
+    await runZeroTokenLifecycle(
+      status,
+      () => showModelStatus(true),
+      async (signal) => {
+        const result = await prepareChatModel(
+          (message) => status.setStatusLine(message),
+          { download, signal },
+        );
+        if (typeof result !== "string") return result;
+        status.setText(result);
+      },
+    );
+  }
+
+  async function runSelectionAction(action) {
+    if (isBusy) return;
+    const typed = composerInput.value.trim();
+    const output = appendMessage({
+      badge: {
+        translate: "Translate",
+        extract: "Checklist",
+        "view-notes": "OCR notes",
+        "compare-tabs": "Compare tabs",
+      }[action],
+      text: "Reading selection…",
+    });
+    const target = targetLanguage.value;
+    const source = sourceLanguage.value;
+    await runZeroTokenLifecycle(output, null, async (signal) => {
+      const tabs = [...attachedTabs.values()];
+      let selection;
+      if (action === "compare-tabs") {
+        if (tabs.length !== 2)
+          return {
+            kind: "notice",
+            text: "Attach exactly two tabs to compare.",
+          };
+        const texts = await Promise.all(
+          tabs.map(async (tab) => ({
+            title: tab.title,
+            text: await readSingleTabText(tab.tabId, typed, 6500),
+          })),
+        );
+        if (texts.some((tab) => !tab.text.trim()))
+          return {
+            kind: "notice",
+            text: "Both attached tabs must contain readable text.",
+          };
+        selection = JSON.stringify(texts);
+        output.setMeta("Comparison uses up to 6,500 characters per tab");
+      } else if (action === "view-notes") {
+        if (!captureCtl.staged)
+          return { kind: "notice", text: "Stage a capture first." };
+        const ocr = await extractTextFromBlob(captureCtl.staged.blob, {
+          maxChars: 12000,
+        });
+        selection = ocr.text;
+        output.setMeta(
+          ocr.truncated
+            ? "Partial OCR text · no visual analysis"
+            : "OCR text · no visual analysis",
+        );
+      } else selection = (await getActiveSelectionText(24001)).text || typed;
+      signal.throwIfAborted();
+      if (!selection?.trim())
+        return {
+          kind: "notice",
+          text: "Select text on the active tab or paste it in the composer.",
+        };
+      if (selection.length > 24000)
+        return {
+          kind: "notice",
+          text: "Select at most 24,000 characters for this action.",
+        };
+      if (action !== "translate") {
+        const mode =
+          action === "compare-tabs"
+            ? "compare"
+            : action === "view-notes"
+              ? "notes"
+              : "checklist";
+        const items = await extractStructured(selection, {
+          signal,
+          mode,
+        }).catch((error) => {
+          if (error.name !== "NotAllowedError") throw error;
+          return null;
+        });
+        if (!items)
+          return {
+            kind: "notice",
+            text: "Download the local text model to extract structured output.",
+            prepareModel: (onStatus) =>
+              prepareChatModel(onStatus, { download: true }),
+          };
+        if (mode === "compare") {
+          const table = document.createElement("table");
+          const headers = table.createTHead().insertRow();
+          for (const title of ["Topic", tabs[0].title, tabs[1].title]) {
+            const cell = document.createElement("th");
+            cell.scope = "col";
+            cell.textContent = title;
+            headers.append(cell);
+          }
+          const body = table.createTBody();
+          for (const { topic, first, second } of items) {
+            const row = body.insertRow();
+            for (const value of [topic, first, second])
+              row.insertCell().textContent = value;
+          }
+          output.setText(
+            items.length
+              ? [
+                  ["Topic", tabs[0].title, tabs[1].title],
+                  ...items.map(({ topic, first, second }) => [
+                    topic,
+                    first,
+                    second,
+                  ]),
+                ]
+                  .map((row) => row.join("\t"))
+                  .join("\n")
+              : "No comparable points found.",
+          );
+          if (items.length) output.body.replaceChildren(table);
+          return;
+        }
+        const list = document.createElement("ul");
+        for (const item of items) {
+          const li = document.createElement("li");
+          li.textContent = item;
+          list.append(li);
+        }
+        output.setText(items.join("\n") || "No matching items found.");
+        if (items.length) output.body.replaceChildren(list);
+        return;
+      }
+      const detected =
+        source === "auto"
+          ? await detectLanguage(selection, { signal })
+          : { lang: source, confidence: 1 };
+      const from = detected.lang;
+      if (detected.confidence < 0.65 || !["sv", "en"].includes(from))
+        return {
+          kind: "notice",
+          text: "Could not confidently detect Swedish or English. Choose the source language manually.",
+        };
+      if (from === target)
+        return {
+          kind: "notice",
+          text: "Choose a different target language.",
+        };
+      const text = await translateText(selection, from, target, {
+        signal,
+        onlyIfAvailable: true,
+        onStatus: (message) => output.setStatusLine(message),
+      });
+      if (!text) {
+        const state = await globalThis.Translator?.availability({
+          sourceLanguage: from,
+          targetLanguage: target,
+        });
+        if (!state || state === "unavailable")
+          return {
+            kind: "notice",
+            text: "This translation pair is not available in this profile.",
+          };
+        return {
+          kind: "notice",
+          text:
+            state === "downloading"
+              ? "The language pack is downloading."
+              : "The language pack needs a download.",
+          prepareModel: (onStatus) => getTranslator(from, target, { onStatus }),
+        };
+      }
+      signal.throwIfAborted();
+      output.setText(text);
+      const pair = document.createElement("div");
+      pair.className = "slot-pair";
+      for (const [lang, content] of [
+        [from, selection],
+        [target, text],
+      ]) {
+        const paragraph = document.createElement("div");
+        paragraph.lang = lang;
+        paragraph.textContent = content;
+        pair.append(paragraph);
+      }
+      output.body.replaceChildren(pair);
+      signal.throwIfAborted();
+    });
+  }
+
   for (const card of document.querySelectorAll("[data-quick-action]")) {
     card.addEventListener("click", () => {
       if (isBusy) return;
@@ -1405,8 +1777,74 @@ export function createChatController({
         mode = "chat";
         scope = "view";
         updateComposerUI();
-        composerInput.value = "Describe what you see in this view.";
-        submitComposer();
+        const staged = captureCtl.staged;
+        if (staged)
+          void runGemmaChat(
+            composerInput.value.trim() || "Describe what you see in this view.",
+            staged,
+          );
+        else
+          void captureActiveTabAsset()
+            .then((asset) => {
+              if (isBusy) return releaseCaptureAsset(asset);
+              stageCapture(asset);
+              return runGemmaChat(
+                composerInput.value.trim() ||
+                  "Describe what you see in this view.",
+                asset,
+              );
+            })
+            .catch((err) => postNotice(err.message));
+      } else if (action === "model") {
+        void showModelStatus();
+      } else if (action === "detector") {
+        const status = appendMessage({
+          badge: "Language detection",
+          text: "Preparing language detector…",
+        });
+        void runZeroTokenLifecycle(status, null, async (signal) => {
+          await prepareLanguageDetector((message) =>
+            status.setStatusLine(message),
+          );
+          signal.throwIfAborted();
+          status.setText("Automatic source-language detection is ready.");
+        });
+      } else if (action === "pin-view") {
+        keptView = captureCtl.staged?.blob || null;
+        postNotice(
+          keptView
+            ? "View kept in memory. Ask follow-up questions with it or stage another view to compare."
+            : "Stage a capture first.",
+        );
+      } else if (action === "forget-view") {
+        keptView = null;
+        postNotice("Kept view cleared.");
+      } else if (action === "crop-view") {
+        const asset = captureCtl.staged;
+        if (!asset) return postNotice("Stage a capture first.");
+        void cropView(asset)
+          .then(async (file) => {
+            if (file && !isBusy && captureCtl.staged === asset)
+              stageCapture(await assetFromPastedImage(file));
+          })
+          .catch((err) => postNotice(err.message));
+      } else if (action === "compare-view") {
+        if (
+          !keptView ||
+          !captureCtl.staged ||
+          captureCtl.staged.blob === keptView
+        )
+          return postNotice("Keep one capture, then stage a different one.");
+        void runGemmaChat(
+          composerInput.value.trim() ||
+            "Compare these screenshots and describe the important differences.",
+          captureCtl.staged,
+          keptView,
+        );
+      } else if (
+        ["translate", "extract", "compare-tabs", "view-notes"].includes(action)
+      ) {
+        void runSelectionAction(action);
       } else if (action === "scan-tabs") {
         onRequestSyncTabs?.();
       }
@@ -1623,6 +2061,11 @@ export function createChatController({
     });
 
   function clearAll() {
+    keptView = null;
+    if (transcript) {
+      transcript = [];
+      writeTranscript(transcript);
+    }
     activeAbortController?.abort();
     activePickerCancel?.();
     activeStitchController?.requestStop();
@@ -1652,6 +2095,20 @@ export function createChatController({
     }
   }
 
+  rememberChat.onchange = () => {
+    transcript = rememberChat.checked ? [] : null;
+    writeTranscript(transcript);
+  };
+  if (transcript?.length) {
+    llm.restoreTextHistory(transcript);
+    for (const turn of transcript) {
+      const message = appendMessage({
+        role: turn.role === "user" ? "user" : "ai",
+        text: turn.text,
+      });
+      if (turn.role === "assistant") message.setMarkdown(turn.text);
+    }
+  }
   updateComposerUI();
   refreshActiveTabContext().catch(() => {});
 

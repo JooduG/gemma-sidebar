@@ -231,6 +231,109 @@
                 </button>
               </li>
             </ul>
+            <details>
+              <summary class="eyebrow">Local AI</summary>
+              <div class="stack">
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="translate"
+                >
+                  Translate Selection
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="extract"
+                >
+                  Extract Checklist
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="compare-tabs"
+                >
+                  Compare Two Attached Tabs
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="view-notes"
+                >
+                  Extract OCR Notes from Staged View
+                </button>
+                <label
+                  >Source language
+                  <select id="sourceLanguageSelect">
+                    <option value="auto">Auto</option>
+                    <option value="sv">Swedish</option>
+                    <option value="en">English</option>
+                  </select></label
+                >
+                <label
+                  >Translate to
+                  <select id="translationLanguageSelect">
+                    <option value="en">English</option>
+                    <option value="sv">Swedish</option>
+                    <option value="de">German</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
+                    <option value="fi">Finnish</option>
+                    <option value="ja">Japanese</option>
+                  </select></label
+                >
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="model"
+                >
+                  Prepare Chat Model
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="detector"
+                >
+                  Prepare Language Detection
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="crop-view"
+                >
+                  Crop Staged View
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="pin-view"
+                >
+                  Keep Staged View for Comparison
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="compare-view"
+                >
+                  Compare with Staged View
+                </button>
+                <button
+                  type="button"
+                  class="ui-button"
+                  data-quick-action="forget-view"
+                >
+                  Forget Kept View
+                </button>
+                <label
+                  ><input id="rememberChatInput" type="checkbox" /> Keep text
+                  chat on this device</label
+                >
+                <label
+                  ><input id="summarySynthesisInput" type="checkbox" /> Add
+                  combined tab summary</label
+                >
+              </div>
+            </details>
           </div>
         </section>
 

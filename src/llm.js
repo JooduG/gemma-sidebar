@@ -210,8 +210,8 @@ export function createLlmController({
   function getQuota() {
     if (
       !session ||
-      typeof session.inputUsage !== "number" ||
-      typeof session.inputQuota !== "number"
+      typeof (session.contextUsage ?? session.inputUsage) !== "number" ||
+      typeof (session.contextWindow ?? session.inputQuota) !== "number"
     ) {
       return {
         inputUsage: null,
@@ -220,10 +220,13 @@ export function createLlmController({
         percent: 0,
       };
     }
-    const quota = session.inputQuota || LLM_CONTEXT_QUOTA_DEFAULT;
-    const ratio = quota > 0 ? session.inputUsage / quota : 0;
+    const quota =
+      (session.contextWindow ?? session.inputQuota) ||
+      LLM_CONTEXT_QUOTA_DEFAULT;
+    const ratio =
+      quota > 0 ? (session.contextUsage ?? session.inputUsage) / quota : 0;
     return {
-      inputUsage: session.inputUsage,
+      inputUsage: session.contextUsage ?? session.inputUsage,
       inputQuota: quota,
       ratio,
       percent: Math.round(ratio * 100),
@@ -383,20 +386,22 @@ export function createLlmController({
             }
           }
         } else {
-          session = await createModelWithSampling(
-            {
-              initialPrompts,
-              expectedInputs: [
-                { type: "text", languages: ["en"] },
-                { type: "image" },
-              ],
-              expectedOutputs: [{ type: "text", languages: ["en"] }],
-            },
-            state.mtpEnabled,
-          );
+          const createBasic = (withImage) =>
+            createModelWithSampling(
+              {
+                initialPrompts,
+                expectedInputs: [
+                  { type: "text", languages: ["en"] },
+                  ...(withImage ? [{ type: "image" }] : []),
+                ],
+                expectedOutputs: [{ type: "text", languages: ["en"] }],
+              },
+              state.mtpEnabled,
+            );
+          session = await createBasic(needsImage);
           sessionConfig = {
             agent: false,
-            supportsImage: true,
+            supportsImage: needsImage,
             mtp: state.mtpEnabled,
           };
         }
@@ -421,11 +426,12 @@ export function createLlmController({
     onStatus = null,
     onCompacted = null,
     onQuotaChange = null,
+    force = false,
   } = {}) {
     const q = getQuota();
     if (
       q.inputUsage === null ||
-      q.ratio < compactionThreshold ||
+      (!force && q.ratio < compactionThreshold) ||
       conversationTurns.length < 4
     ) {
       return { compacted: false, quota: q };
@@ -451,6 +457,7 @@ export function createLlmController({
       );
     }
 
+    signal?.throwIfAborted();
     if (!nextSummary) {
       nextSummary = buildFallbackCompaction(compactedSummary, olderTurns);
     }
@@ -510,7 +517,7 @@ export function createLlmController({
     // Compact before starting the turn if we're already over the 75% threshold
     await maybeCompactContext({ signal, onStatus, onCompacted, onQuotaChange });
 
-    const s = await ensureSession({
+    let s = await ensureSession({
       needsImage,
       useAgent: state.agentEnabled,
     });
@@ -525,6 +532,38 @@ export function createLlmController({
       for (let step = 0; step < maxAgentSteps; step++) {
         if (signal?.aborted) break;
 
+        async function fitsContext() {
+          const measure = s.measureContextUsage ?? s.measureInputUsage;
+          const usage = s.contextUsage ?? s.inputUsage;
+          const limit = s.contextWindow ?? s.inputQuota;
+          if (measure && Number.isFinite(usage) && Number.isFinite(limit)) {
+            const cost = await measure.call(s, nextPayload);
+            return !Number.isFinite(cost) || usage + cost < limit;
+          }
+          return true;
+        }
+        if (!(await fitsContext())) {
+          if (step === 0) {
+            const reclaimed = await maybeCompactContext({
+              signal,
+              onStatus,
+              onCompacted,
+              onQuotaChange,
+              force: true,
+            });
+            if (reclaimed.compacted)
+              s = await ensureSession({
+                needsImage,
+                useAgent: state.agentEnabled,
+              });
+          }
+          if (!(await fitsContext()))
+            throw new DOMException(
+              "Reduce the input or attached sources and retry.",
+              "QuotaExceededError",
+            );
+        }
+        signal?.throwIfAborted();
         const stream = s.promptStreaming(
           nextPayload,
           signal ? { signal } : undefined,
@@ -660,6 +699,13 @@ export function createLlmController({
           quota: getQuota(),
         };
       }
+      if (err?.name === "QuotaExceededError") {
+        if (toolCallsExecuted) destroySessionOnly();
+        throw new Error(
+          "Not enough model context. Reduce the input or attached sources and retry.",
+          { cause: err },
+        );
+      }
       destroySessionOnly();
       throw await maybeWrapCrashBreaker(err);
     }
@@ -667,6 +713,27 @@ export function createLlmController({
 
   return {
     runTurn,
+    async warmTextSession() {
+      if (
+        !session &&
+        !sessionInitPromise &&
+        !state.agentEnabled &&
+        (await probeLanguageModelAvailabilitySafe()) === "available" &&
+        !state.agentEnabled
+      ) {
+        try {
+          await ensureSession({ useAgent: false });
+        } catch {
+          /* Normal chat send will show any model error. */
+        }
+      }
+    },
+    restoreTextHistory(turns) {
+      reset();
+      conversationTurns = turns
+        .slice(-24)
+        .map(({ role, text }) => ({ role, text }));
+    },
     ensureSession,
     maybeCompactContext,
     setAgentEnabled,
