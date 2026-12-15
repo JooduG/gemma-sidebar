@@ -180,7 +180,8 @@ export function createControlsDrawer({ llm, chat }) {
         closeSheet();
         chat.postZeroTokenCard({
           badge: "Tabs · Synced",
-          markdown: `**Open tabs & WebMCP synced** (\`${formatEmbeddingSpace(res.embeddingSpace)}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab(s).`,
+          markdown: `**Open tabs & WebMCP synced** (\`${formatEmbeddingSpace(res.embeddingSpace)}\`): ${parts.join(" · ")}. Active cache: **${res.totalCachedUrls}** open tab${res.totalCachedUrls === 1 ? "" : "s"}.`,
+          meta: `${res.totalCachedUrls === 1 ? "1 open tab" : `${res.totalCachedUrls} open tabs`} indexed`,
         });
       },
     );
@@ -196,7 +197,7 @@ export function createControlsDrawer({ llm, chat }) {
       if (!plan.groups.length) {
         closeSheet();
         chat.postNotice(
-          `No semantic tab clusters found (>= ${plan.threshold} similarity) across ${plan.analyzedTabs} tab(s) in this window.`,
+          `No semantic tab clusters found (>= ${plan.threshold} similarity) across ${plan.analyzedTabs === 1 ? "1 tab" : `${plan.analyzedTabs} tabs`} in this window.`,
           { badge: "Auto-Group" },
         );
         return;
@@ -204,7 +205,7 @@ export function createControlsDrawer({ llm, chat }) {
 
       closeSheet();
       const approved = await chat.askConfirmationInFeed(
-        `Create ${plan.groups.length} tab group(s)?`,
+        `Create ${plan.groups.length === 1 ? "1 tab group" : `${plan.groups.length} tab groups`}?`,
         plan.groups.map(
           (g) =>
             `${g.title} [${g.color}, ${g.tabIds.length} tabs, sim ${g.avgSimilarity}]: ${g.tabs.map((t) => truncate(t.title, 30)).join(" · ")}`,
@@ -400,6 +401,9 @@ export function createControlsDrawer({ llm, chat }) {
         markdown: res.active
           ? `Injected **${res.count} live WebMCP demo tools** on this tab: \`get_page_outline\`, \`highlight_page_text\`, \`clear_page_highlights\`.`
           : "Removed WebMCP demo tools from this tab.",
+        meta: res.active
+          ? `${res.count === 1 ? "1 live demo tool" : `${res.count} live demo tools`}`
+          : "demo tools removed",
       });
     } catch (err) {
       chat.postNotice(`WebMCP demo error: ${err.message}`);

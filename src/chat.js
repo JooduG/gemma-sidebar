@@ -983,6 +983,7 @@ export function createChatController({
         badge: "Write",
         badgeClass: cfg.badgeClass,
         text: "Drafting locally…",
+        meta: `(${selectedLabel(writeLengthSelect)})`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1081,6 +1082,7 @@ export function createChatController({
         badge: `${taskOpts.label}`,
         badgeClass: cfg.badgeClass,
         text: "Running local OCR…",
+        meta: `(${taskOpts.lenLabel})`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1229,6 +1231,7 @@ export function createChatController({
       badge: `${taskOpts.label}`,
       badgeClass: cfg.badgeClass,
       text: "Running locally…",
+      meta: `(${taskOpts.lenLabel})`,
     });
 
     await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1248,6 +1251,7 @@ export function createChatController({
         aiMsg.setMarkdown(res.text || "Empty result returned.");
       }
       if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
+      aiMsg.setMeta(`(${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""}`);
     });
   }
 
