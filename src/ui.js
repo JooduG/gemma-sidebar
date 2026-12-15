@@ -92,7 +92,6 @@ export function comboify(select) {
   btn.type = "button";
   btn.className = "dock-ctl ui-input combo-btn truncate";
   const labelText = select.getAttribute("aria-label");
-  if (labelText) btn.setAttribute("aria-label", labelText);
   btn.setAttribute("popovertarget", `${select.id}-popover`);
   btn.setAttribute("aria-expanded", "false");
   const label = doc.createElement("span");
@@ -122,6 +121,7 @@ export function comboify(select) {
       select.value = opt.value;
       sync();
       pop.hidePopover();
+      btn.focus();
     });
     group.appendChild(item);
   }
@@ -131,6 +131,8 @@ export function comboify(select) {
   function sync() {
     label.textContent =
       select.options[select.selectedIndex]?.text || select.value;
+    if (labelText)
+      btn.setAttribute("aria-label", `${labelText}: ${label.textContent}`);
     for (const item of group.querySelectorAll("[data-value]")) {
       item.setAttribute(
         "aria-pressed",

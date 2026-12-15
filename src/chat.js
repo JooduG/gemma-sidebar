@@ -162,6 +162,7 @@ export function createChatController({
   const captureSaveBtn = document.getElementById("captureSaveBtn");
   const captureCopyImgBtn = document.getElementById("captureCopyImgBtn");
   const captureCopyOcrBtn = document.getElementById("captureCopyOcrBtn");
+  const captureNotesBtn = document.getElementById("captureNotesBtn");
 
   const mentionPopover = document.getElementById("mentionPopover");
   const mentionHeader = document.getElementById("mentionHeader");
@@ -211,6 +212,7 @@ export function createChatController({
 
   const sourceLanguage = document.getElementById("sourceLanguageSelect");
   const targetLanguage = document.getElementById("translationLanguageSelect");
+  const languageCombos = [sourceLanguage, targetLanguage].map(comboify);
   const summarySynthesis = document.getElementById("summarySynthesisInput");
 
   const rememberChat = document.getElementById("rememberChatInput");
@@ -219,8 +221,8 @@ export function createChatController({
   let keptView = null;
   const allControls = [
     rememberChat,
-    sourceLanguage,
-    targetLanguage,
+    ...languageCombos.map((combo) => combo.button),
+    captureNotesBtn,
     summarySynthesis,
     modeOptionsToggleBtn,
     ...modeTabBtns,
@@ -552,6 +554,9 @@ export function createChatController({
   function setBusy(busy) {
     isBusy = busy;
     chatFeed.setAttribute("aria-busy", String(busy));
+    if (busy) {
+      for (const { popover } of languageCombos) popover.hidePopover();
+    }
     for (const ctl of allControls) {
       if (ctl) ctl.disabled = busy;
     }
@@ -1590,7 +1595,10 @@ export function createChatController({
         "view-notes": "OCR notes",
         "compare-tabs": "Compare tabs",
       }[action],
-      text: "Reading selection…",
+      text:
+        action === "view-notes"
+          ? "Reading text in capture…"
+          : "Reading selection…",
     });
     const target = targetLanguage.value;
     const source = sourceLanguage.value;
@@ -1623,6 +1631,8 @@ export function createChatController({
           maxChars: 12000,
         });
         selection = ocr.text;
+        if (!selection.trim())
+          return { kind: "notice", text: "No readable text in this capture." };
         output.setMeta(
           ocr.truncated
             ? "Partial OCR text · no visual analysis"
@@ -1841,9 +1851,11 @@ export function createChatController({
           captureCtl.staged,
           keptView,
         );
-      } else if (
-        ["translate", "extract", "compare-tabs", "view-notes"].includes(action)
-      ) {
+      } else if (action === "view-notes") {
+        lightbox.close();
+        composerInput.focus();
+        void runSelectionAction(action);
+      } else if (["translate", "extract", "compare-tabs"].includes(action)) {
         void runSelectionAction(action);
       } else if (action === "scan-tabs") {
         onRequestSyncTabs?.();
@@ -2050,7 +2062,7 @@ export function createChatController({
     });
 
   captureCopyOcrBtn.onclick = () =>
-    runCaptureCopy(captureCopyOcrBtn, "Copy OCR", async () => {
+    runCaptureCopy(captureCopyOcrBtn, "Copy Text (OCR)", async () => {
       captureCopyOcrBtn.textContent = "Reading…";
       const { text } = await extractTextFromBlob(captureCtl.staged.blob, {
         maxChars: 20000,

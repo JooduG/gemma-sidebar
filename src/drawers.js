@@ -87,6 +87,9 @@ export function createControlsDrawer({ llm, chat }) {
 
   function closeSheet() {
     if (!controlsDrawer.classList.contains("open")) return;
+    for (const popover of controlsDrawer.querySelectorAll(":popover-open")) {
+      popover.hidePopover();
+    }
     // Return focus to the gear only if it was inside the drawer.
     if (controlsDrawer.contains(document.activeElement)) {
       controlsToggleBtn?.focus({ preventScroll: true });
@@ -105,7 +108,11 @@ export function createControlsDrawer({ llm, chat }) {
     event.preventDefault();
   });
   const dismissOnEscape = (event) => {
-    if (event.key === "Escape" && controlsDrawer.classList.contains("open")) {
+    if (
+      event.key === "Escape" &&
+      controlsDrawer.classList.contains("open") &&
+      !controlsDrawer.querySelector(":popover-open")
+    ) {
       event.preventDefault();
       closeSheet();
     }

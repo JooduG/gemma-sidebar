@@ -144,7 +144,7 @@
           inert
           aria-label="Workspace controls"
         >
-          <div class="drawer-unfold drawer-scroll stack">
+          <div class="drawer-unfold drawer-scroll stack" tabindex="0">
             <header class="bar">
               <h2 class="eyebrow">Workspace</h2>
               <div class="cluster">
@@ -231,9 +231,39 @@
                 </button>
               </li>
             </ul>
-            <details>
+            <details class="local-ai">
               <summary class="eyebrow">Local AI</summary>
-              <div class="stack">
+              <div class="local-ai-grid">
+                <div class="stack local-ai-language">
+                  <label for="sourceLanguageSelect" class="eyebrow"
+                    >Source language</label
+                  >
+                  <select
+                    id="sourceLanguageSelect"
+                    aria-label="Source language"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="sv">Swedish</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+                <div class="stack local-ai-language">
+                  <label for="translationLanguageSelect" class="eyebrow"
+                    >Translate to</label
+                  >
+                  <select
+                    id="translationLanguageSelect"
+                    aria-label="Translate to"
+                  >
+                    <option value="en">English</option>
+                    <option value="sv">Swedish</option>
+                    <option value="de">German</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
+                    <option value="fi">Finnish</option>
+                    <option value="ja">Japanese</option>
+                  </select>
+                </div>
                 <button
                   type="button"
                   class="ui-button"
@@ -253,35 +283,8 @@
                   class="ui-button"
                   data-quick-action="compare-tabs"
                 >
-                  Compare Two Attached Tabs
+                  Compare Attached Tabs
                 </button>
-                <button
-                  type="button"
-                  class="ui-button"
-                  data-quick-action="view-notes"
-                >
-                  Extract OCR Notes from Staged View
-                </button>
-                <label
-                  >Source language
-                  <select id="sourceLanguageSelect">
-                    <option value="auto">Auto</option>
-                    <option value="sv">Swedish</option>
-                    <option value="en">English</option>
-                  </select></label
-                >
-                <label
-                  >Translate to
-                  <select id="translationLanguageSelect">
-                    <option value="en">English</option>
-                    <option value="sv">Swedish</option>
-                    <option value="de">German</option>
-                    <option value="es">Spanish</option>
-                    <option value="fr">French</option>
-                    <option value="fi">Finnish</option>
-                    <option value="ja">Japanese</option>
-                  </select></label
-                >
                 <button
                   type="button"
                   class="ui-button"
@@ -308,14 +311,14 @@
                   class="ui-button"
                   data-quick-action="pin-view"
                 >
-                  Keep Staged View for Comparison
+                  Keep Staged View
                 </button>
                 <button
                   type="button"
                   class="ui-button"
                   data-quick-action="compare-view"
                 >
-                  Compare with Staged View
+                  Compare Staged View
                 </button>
                 <button
                   type="button"
@@ -324,14 +327,14 @@
                 >
                   Forget Kept View
                 </button>
-                <label
-                  ><input id="rememberChatInput" type="checkbox" /> Keep text
-                  chat on this device</label
-                >
-                <label
-                  ><input id="summarySynthesisInput" type="checkbox" /> Add
-                  combined tab summary</label
-                >
+                <label class="ui-input local-ai-check">
+                  <input id="rememberChatInput" type="checkbox" />
+                  <span>Keep text chat on this device</span>
+                </label>
+                <label class="ui-input local-ai-check">
+                  <input id="summarySynthesisInput" type="checkbox" />
+                  <span>Add combined tab summary</span>
+                </label>
               </div>
             </details>
           </div>
@@ -677,7 +680,7 @@
       </div>
     </footer>
 
-    <!-- 3. Native <dialog> Capture Lightbox (with Save / Copy Img / Copy OCR) -->
+    <!-- 3. Native <dialog> Capture Lightbox -->
     <dialog
       id="captureLightbox"
       class="ui-panel stack"
@@ -716,7 +719,16 @@
             Copy Img
           </button>
           <button id="captureCopyOcrBtn" type="button" class="ui-button">
-            Copy OCR
+            Copy Text (OCR)
+          </button>
+          <button
+            id="captureNotesBtn"
+            type="button"
+            class="ui-button"
+            aria-describedby="captureOcrHelp"
+            data-quick-action="view-notes"
+          >
+            Make AI Notes
           </button>
           <button id="lightboxOpenTabBtn" type="button" class="ui-button">
             Open in Tab
@@ -732,6 +744,9 @@
           Done
         </button>
       </div>
+      <small id="captureOcrHelp">
+        AI notes use recognized text, not the image.
+      </small>
     </dialog>
 
     <script type="module" src="panel.js"></script>
