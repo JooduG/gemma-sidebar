@@ -86,12 +86,84 @@ function truncateResultText(text, max = MAX_WEBMCP_RESULT_CHARS) {
 
 // ---------- Discovery (Single Tab + Multi-Tab Scan) ----------
 
-export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
+const discoveryCache = new Map();
+const DISCOVERY_TTL_MS = 30_000;
+const INVENTORY_CONCURRENCY = 4;
+const inventoryQueue = [];
+let inventoryRunning = 0;
+
+function drainInventoryQueue() {
+  while (inventoryRunning < INVENTORY_CONCURRENCY && inventoryQueue.length) {
+    const { scan, resolve, reject } = inventoryQueue.shift();
+    inventoryRunning++;
+    void (async () => {
+      try {
+        resolve(await scan());
+      } catch (error) {
+        reject(error);
+      } finally {
+        inventoryRunning--;
+        drainInventoryQueue();
+      }
+    })();
+  }
+}
+
+function scheduleInventoryScan(scan, priority) {
+  const { promise, resolve, reject } = Promise.withResolvers();
+  inventoryQueue[priority ? "unshift" : "push"]({ scan, resolve, reject });
+  drainInventoryQueue();
+  return promise;
+}
+
+export function invalidateWebMcpDiscovery(tabId) {
+  discoveryCache.delete(tabId);
+}
+
+export async function discoverWebMcpTools(
+  tabId,
+  prefetchedTab = null,
+  { fresh = true, watchForApproval = false, inventory = false } = {},
+) {
+  const tab = prefetchedTab || (tabId ? await getTabById(tabId) : null);
+  if (!tab || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
+    return scanWebMcpTools(tabId, tab);
+  }
+  if (watchForApproval) return scanWebMcpTools(tabId, tab, true);
+  const cached = discoveryCache.get(tabId);
+  if (
+    cached?.url === tab.url &&
+    (cached.pending || (!fresh && cached.expires > Date.now()))
+  ) {
+    return await cached.promise;
+  }
+  const entry = { url: tab.url, pending: true, expires: 0 };
+  const scanTab = () =>
+    discoveryCache.get(tabId) === entry
+      ? scanWebMcpTools(tabId, tab)
+      : { scanFailed: true, tabId, tabUrl: tab.url, tools: [] };
+  entry.promise = Promise.resolve()
+    .then(() =>
+      inventory ? scheduleInventoryScan(scanTab, tab.active) : scanTab(),
+    )
+    .then((scan) =>
+      discoveryCache.get(tabId) === entry
+        ? scan
+        : { ...scan, scanFailed: true, tools: [] },
+    )
+    .finally(() => {
+      entry.pending = false;
+      entry.expires = Date.now() + DISCOVERY_TTL_MS;
+    });
+  discoveryCache.set(tabId, entry);
+  return entry.promise;
+}
+
+async function scanWebMcpTools(tabId, tab, watchForApproval = false) {
   if (!tabId) {
     return { supported: false, tools: [], demoActive: false };
   }
 
-  const tab = prefetchedTab || (await getTabById(tabId));
   if (!tab) {
     return { supported: false, tools: [], demoActive: false };
   }
@@ -123,28 +195,48 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
     frameResults = await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
       world: "MAIN",
-      args: [WEBMCP_TIMEOUT_MS],
-      func: async (timeoutMs) => {
+      args: [WEBMCP_TIMEOUT_MS, watchForApproval],
+      func: async (timeoutMs, watchForApproval) => {
         const mc = document.modelContext;
         if (!mc || typeof mc.getTools !== "function") {
           return {
             supported: false,
             origin: location.origin,
-            demoActive: Boolean(window.__gemmaWebMcpDemoAbort),
+            demoActive: Boolean(globalThis.__gemmaWebMcpDemoAbort),
             tools: [],
           };
         }
 
+        const key = Symbol.for("varde.webmcp.registry");
+        if (
+          watchForApproval &&
+          typeof mc.addEventListener === "function" &&
+          globalThis[key]?.context !== mc
+        ) {
+          const registry = { context: mc, revision: 0 };
+          mc.addEventListener("toolchange", () => registry.revision++);
+          globalThis[key] = registry;
+        }
+        const revision = globalThis[key]?.revision ?? null;
         try {
-          const rawTools = await Promise.race([
-            mc.getTools(),
-            new Promise((_, reject) =>
-              setTimeout(
-                () => reject(new Error("WebMCP getTools timed out.")),
-                timeoutMs,
-              ),
-            ),
-          ]);
+          let timer;
+          let rawTools;
+          try {
+            rawTools = await Promise.race([
+              mc.getTools(),
+              new Promise((_, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error("WebMCP getTools timed out.")),
+                  timeoutMs,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+          if (revision !== (globalThis[key]?.revision ?? null)) {
+            throw new Error("WebMCP tools changed during discovery.");
+          }
           const serialized = (rawTools || []).map((t) => {
             let inputSchema = t.inputSchema;
             if (typeof inputSchema === "string") {
@@ -167,6 +259,17 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
               title: String(t.title || ""),
               description: String(t.description || ""),
               origin: String(t.origin || location.origin),
+              revision,
+              fingerprint: JSON.stringify([
+                String(t.title || ""),
+                String(t.description || ""),
+                t.inputSchema ?? null,
+                t.outputSchema ?? null,
+                Boolean(t.annotations?.readOnlyHint),
+                Boolean(t.annotations?.consequentialHint),
+                Boolean(t.annotations?.debugging),
+                Boolean(t.annotations?.untrustedContentHint),
+              ]),
               inputSchema,
               outputSchema,
               annotations: {
@@ -183,14 +286,14 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
           return {
             supported: true,
             origin: location.origin,
-            demoActive: Boolean(window.__gemmaWebMcpDemoAbort),
+            demoActive: Boolean(globalThis.__gemmaWebMcpDemoAbort),
             tools: serialized,
           };
         } catch (err) {
           return {
             supported: true,
             origin: location.origin,
-            demoActive: Boolean(window.__gemmaWebMcpDemoAbort),
+            demoActive: Boolean(globalThis.__gemmaWebMcpDemoAbort),
             error: err?.message || String(err),
             tools: [],
           };
@@ -200,6 +303,7 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
   } catch {
     return {
       supported: false,
+      scanFailed: true,
       tabId,
       tabUrl: tab.url,
       tools: [],
@@ -209,26 +313,29 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
 
   let supported = false;
   let demoActive = false;
-  const deduped = new Map();
+  const tools = [];
+  let scanFailed = frameResults.length === 0;
   const sortedFrames = frameResults.toSorted((a, b) => a.frameId - b.frameId);
 
   for (const entry of sortedFrames) {
     const res = entry?.result;
-    if (!res) continue;
+    if (!res) {
+      scanFailed = true;
+      continue;
+    }
     if (res.supported) supported = true;
+    if (res.error) scanFailed = true;
     if (res.demoActive) demoActive = true;
 
     for (const tool of res.tools || []) {
       if (!tool.name) continue;
-      const key = `${tool.origin}::${tool.name}`;
-      if (!deduped.has(key)) {
-        deduped.set(key, {
-          ...tool,
-          tabId,
-          frameId: entry.frameId,
-          inputSchema: normalizeSchema(tool.inputSchema),
-        });
-      }
+      tools.push({
+        ...tool,
+        tabId,
+        frameId: entry.frameId,
+        documentId: entry.documentId,
+        inputSchema: normalizeSchema(tool.inputSchema),
+      });
     }
   }
 
@@ -237,7 +344,8 @@ export async function discoverWebMcpTools(tabId, prefetchedTab = null) {
     demoActive,
     tabId,
     tabUrl: tab.url,
-    tools: [...deduped.values()],
+    scanFailed,
+    tools,
   };
 }
 
@@ -257,6 +365,7 @@ export function summarizeWebMcpTools(tools = []) {
 
 export async function discoverAllWebMcpTabs({
   currentWindowOnly = false,
+  fresh = true,
 } = {}) {
   const tabs = await chrome.tabs.query(
     currentWindowOnly ? { currentWindow: true } : {},
@@ -279,19 +388,31 @@ export async function discoverAllWebMcpTabs({
   }
 
   const settled = await Promise.allSettled(
-    liveTabs.map(async (tab) => {
-      const scan = await discoverWebMcpTools(tab.id);
-      const visibleTools = (scan.tools || []).filter(
-        (t) => !t.annotations?.debugging,
-      );
-      return { tab, scan, visibleTools };
-    }),
+    liveTabs
+      .toSorted((a, b) => Number(b.active) - Number(a.active))
+      .map(async (tab) => {
+        const scan = await discoverWebMcpTools(tab.id, tab, {
+          fresh,
+          inventory: true,
+        }).catch(() => ({
+          scanFailed: true,
+          tabId: tab.id,
+          tabUrl: tab.url,
+          tools: [],
+        }));
+        const visibleTools = (scan.tools || []).filter(
+          (t) => !t.annotations?.debugging,
+        );
+        return { tab, scan, visibleTools };
+      }),
   );
 
   const tabsWithTools = [];
+  const scans = new Map();
   for (const outcome of settled) {
     if (outcome.status !== "fulfilled") continue;
     const { tab, scan, visibleTools } = outcome.value;
+    scans.set(tab.id, scan);
     if (!visibleTools.length) continue;
 
     tabsWithTools.push({
@@ -307,6 +428,8 @@ export async function discoverAllWebMcpTabs({
         readOnly: Boolean(t.annotations?.readOnlyHint),
         consequential: Boolean(t.annotations?.consequentialHint),
         inputSchema: t.inputSchema,
+        origin: t.origin,
+        frameId: t.frameId,
       })),
     });
   }
@@ -321,6 +444,7 @@ export async function discoverAllWebMcpTabs({
     skippedInactiveTabs: skippedInactive,
     skippedRestrictedTabs: skippedRestricted,
     tabsWithTools,
+    scans,
   };
 }
 
@@ -330,7 +454,7 @@ export async function executeWebMcpTool(
   tabId,
   toolMeta,
   rawArgs = {},
-  { confirmAction = null } = {},
+  { confirmAction = null, signal = null } = {},
 ) {
   let tab;
   try {
@@ -348,6 +472,12 @@ export async function executeWebMcpTool(
     );
   }
 
+  if (!toolMeta.documentId || !toolMeta.fingerprint) {
+    throw new Error(
+      "Cannot verify the tool document. Refresh the page tools and try again.",
+    );
+  }
+  signal?.throwIfAborted();
   const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
   const annotations = toolMeta.annotations || {};
 
@@ -376,8 +506,8 @@ export async function executeWebMcpTool(
     : "Page action";
   const approved = await confirmAction(`${kind}: run "${toolMeta.name}"?`, [
     `Tab: ${truncate(tab.title || tab.url, 70)} (#${tab.id}${tab.active ? ", active" : ", background"})`,
-    `Origin: ${toolMeta.origin}`,
-    `Args: ${argPreview.slice(0, 180)}`,
+    `Origin: ${toolMeta.origin} · frame ${toolMeta.frameId}`,
+    `Arguments sent to the page: ${argPreview}`,
     ...(toolMeta.description
       ? [`Effect: ${toolMeta.description.slice(0, 140)}`]
       : []),
@@ -396,25 +526,57 @@ export async function executeWebMcpTool(
     };
   }
 
-  const targetFrameId = Number.isInteger(toolMeta.frameId)
-    ? toolMeta.frameId
-    : 0;
+  signal?.throwIfAborted();
+  const result = await invokeApprovedTool(tabId, toolMeta, args);
+  if (!result) {
+    throw new Error(
+      "Target document unloaded before the tool returned; outcome unknown.",
+    );
+  }
 
+  if (!result.ok) {
+    throw new Error(result.error || `Failed to execute "${toolMeta.name}".`);
+  }
+
+  return formatWebMcpResult(result, toolMeta);
+}
+
+async function invokeApprovedTool(tabId, toolMeta, args) {
   const scriptResults = await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [targetFrameId] },
+    target: { tabId, documentIds: [toolMeta.documentId] },
     world: "MAIN",
-    args: [toolMeta.name, toolMeta.origin || "", args, WEBMCP_TIMEOUT_MS],
-    func: async (targetName, targetOrigin, inputArgs, timeoutMs) => {
-      const withTimeout = (promise, label) =>
-        Promise.race([
-          promise,
-          new Promise((_, reject) =>
-            setTimeout(
-              () => reject(new Error(`${label} timed out.`)),
-              timeoutMs,
-            ),
-          ),
-        ]);
+    args: [
+      toolMeta.name,
+      toolMeta.origin,
+      toolMeta.fingerprint,
+      toolMeta.revision,
+      args,
+      WEBMCP_TIMEOUT_MS,
+    ],
+    func: async (
+      targetName,
+      targetOrigin,
+      fingerprint,
+      revision,
+      inputArgs,
+      timeoutMs,
+    ) => {
+      const withTimeout = async (promise, label) => {
+        let timer;
+        try {
+          return await Promise.race([
+            promise,
+            new Promise((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error(`${label} timed out.`)),
+                timeoutMs,
+              );
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
 
       const mc = document.modelContext;
       if (
@@ -429,51 +591,78 @@ export async function executeWebMcpTool(
       }
 
       const tools = await withTimeout(mc.getTools(), "WebMCP getTools");
-      const match = tools.find(
+      const matches = tools.filter(
         (t) =>
           t.name === targetName &&
-          (!targetOrigin || (t.origin || location.origin) === targetOrigin),
+          (t.origin || location.origin) === targetOrigin,
       );
-
-      if (!match) {
+      const [t] = matches;
+      const currentRevision =
+        globalThis[Symbol.for("varde.webmcp.registry")]?.revision ?? null;
+      if (
+        matches.length !== 1 ||
+        currentRevision !== revision ||
+        t.annotations?.debugging ||
+        JSON.stringify([
+          String(t.title || ""),
+          String(t.description || ""),
+          t.inputSchema ?? null,
+          t.outputSchema ?? null,
+          Boolean(t.annotations?.readOnlyHint),
+          Boolean(t.annotations?.consequentialHint),
+          Boolean(t.annotations?.debugging),
+          Boolean(t.annotations?.untrustedContentHint),
+        ]) !== fingerprint
+      ) {
         return {
           ok: false,
-          error: `WebMCP tool "${targetName}" is no longer registered for origin "${targetOrigin || location.origin}".`,
+          error:
+            "The approved page tool changed or is no longer unique. Request fresh approval.",
         };
       }
 
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const { promise: expired, reject } = Promise.withResolvers();
+      const onTimeout = () => reject(deadline.reason);
+      deadline.addEventListener("abort", onTimeout, { once: true });
+      const execute = (input) => {
+        deadline.throwIfAborted();
+        return Promise.race([
+          mc.executeTool(t, input, { signal: deadline }),
+          expired,
+        ]);
+      };
       try {
-        const value = await withTimeout(
-          mc.executeTool(match, inputArgs ?? {}),
-          `WebMCP executeTool(${targetName})`,
-        );
+        let value;
+        try {
+          value = await execute(inputArgs ?? {});
+        } catch (err) {
+          if (
+            deadline.aborted ||
+            !String(err?.message || "").startsWith("Failed to parse input")
+          )
+            throw err;
+          value = await execute(JSON.stringify(inputArgs ?? {}));
+        }
+        deadline.throwIfAborted();
         return { ok: true, value };
       } catch (err) {
-        if (String(err?.message || "").startsWith("Failed to parse input")) {
-          try {
-            const value = await withTimeout(
-              mc.executeTool(match, JSON.stringify(inputArgs ?? {})),
-              `WebMCP executeTool(${targetName})`,
-            );
-            return { ok: true, value };
-          } catch (innerErr) {
-            return { ok: false, error: innerErr?.message || String(innerErr) };
-          }
-        }
-        return { ok: false, error: err?.message || String(err) };
+        return {
+          ok: false,
+          error: deadline.aborted
+            ? "WebMCP execution timed out; outcome unknown. Check the page before retrying."
+            : err?.message || String(err),
+        };
+      } finally {
+        deadline.removeEventListener("abort", onTimeout);
       }
     },
   });
 
-  const result = scriptResults?.[0]?.result;
-  if (!result) {
-    throw new Error("Target frame unloaded before WebMCP tool returned.");
-  }
+  return scriptResults?.[0]?.result;
+}
 
-  if (!result.ok) {
-    throw new Error(result?.error || `Failed to execute "${toolMeta.name}".`);
-  }
-
+function formatWebMcpResult(result, toolMeta) {
   if (result.value === null || result.value === undefined) {
     const navData = {
       ok: true,

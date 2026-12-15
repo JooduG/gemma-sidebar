@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "138",
   "name": "Varde — On-Device Browser Cockpit",
   "version": "1.2",
   "description": "Local on-device AI assistant and browser cockpit powered by Chrome's built-in Gemma 4 and zero-token Task APIs.",

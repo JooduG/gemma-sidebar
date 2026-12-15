@@ -359,7 +359,7 @@ function getRecordCentroid(record) {
   return computeCentroid(vectors);
 }
 
-async function indexLiveTab(tab, { force = false } = {}) {
+async function indexLiveTab(tab, { force = false, webMcpScan = null } = {}) {
   if (!tab?.id || isRestrictedUrl(tab.url) || isTabInactive(tab)) {
     return null;
   }
@@ -376,15 +376,46 @@ async function indexLiveTab(tab, { force = false } = {}) {
     Array.isArray(existing.webMcpTools) &&
     Date.now() - existing.indexedAt < FRESH_CACHE_MS
   ) {
-    return { record: existing, fromCache: true };
+    if (!webMcpScan || webMcpScan.scanFailed) {
+      return { record: existing, fromCache: true };
+    }
+    const webMcpTools = summarizeWebMcpTools(webMcpScan.tools);
+    if (JSON.stringify(webMcpTools) === JSON.stringify(existing.webMcpTools)) {
+      return { record: existing, fromCache: true };
+    }
+    const chunks = existing.chunks.filter((chunk) => chunk.kind !== "webmcp");
+    const previous = existing.chunks.find((chunk) => chunk.kind === "webmcp");
+    const text = buildWebMcpChunkText(existing.title, url, webMcpTools);
+    if (text) {
+      try {
+        const vector =
+          previous?.text === text
+            ? previous.vector
+            : await embedSingle(text, "retrieval-document");
+        chunks.push({ text, vector, kind: "webmcp" });
+      } catch {
+        return { record: existing, fromCache: true };
+      }
+    }
+    if (chunks.length) {
+      const record = { ...existing, chunks, webMcpTools };
+      await putCachedPage(record);
+      return { record, fromCache: true };
+    }
   }
 
-  const [pageText, webMcpScan] = await Promise.all([
+  const [pageText, scan] = await Promise.all([
     getTabTextById(tab.id, 10000),
-    discoverWebMcpTools(tab.id).catch(() => ({ tools: [] })),
+    webMcpScan ??
+      discoverWebMcpTools(tab.id, tab, { fresh: false }).catch(() => ({
+        tools: [],
+      })),
   ]);
 
-  const webMcpTools = summarizeWebMcpTools(webMcpScan?.tools || []);
+  const webMcpTools =
+    scan?.scanFailed && existing
+      ? (existing.webMcpTools ?? [])
+      : summarizeWebMcpTools(scan?.tools);
   const rawChunks = pageText
     ? chunkText(pageText, tab.title)
     : [`Title: ${tab.title || "(untitled)"}\nURL: ${url}`];
@@ -444,6 +475,7 @@ export async function indexAllOpenTabs({
   currentWindowOnly = false,
   force = false,
   onProgress = null,
+  webMcpScans = null,
 } = {}) {
   await getEmbedder();
   const pruned = await syncCacheWithOpenTabs();
@@ -483,7 +515,9 @@ export async function indexAllOpenTabs({
     onProgress?.(
       `Indexing tab ${i + 1}/${tabs.length}: ${truncate(tab.title || url, 32)}`,
     );
-    const result = await indexLiveTab(tab, { force });
+    const scan = webMcpScans?.get(tab.id);
+    const webMcpScan = scan?.tabUrl === tab.url ? scan : null;
+    const result = await indexLiveTab(tab, { force, webMcpScan });
     if (!result) {
       skipped++;
     } else if (result.fromCache) {

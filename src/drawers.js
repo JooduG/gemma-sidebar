@@ -25,6 +25,7 @@ import {
 import {
   discoverAllWebMcpTabs,
   discoverWebMcpTools,
+  invalidateWebMcpDiscovery,
   toggleDemoWebMcpTools,
 } from "./webmcp.js";
 
@@ -67,17 +68,25 @@ export function createControlsDrawer({ llm, chat }) {
     ctxCompactedTag.hidden = !info.compacted;
   }
 
+  let activeRefreshTimer;
+
   function setSheetOpen(open) {
+    clearInterval(activeRefreshTimer);
     controlsDrawer.classList.toggle("open", open);
     controlsDrawer.inert = !open;
     controlsToggleBtn?.setAttribute("aria-expanded", String(open));
     if (open) {
+      chat.closeModeOptions();
       refreshIndexStats().catch(() => {});
       refreshWebMcp({ scanAll: true }).catch(() => {});
+      activeRefreshTimer = setInterval(() => {
+        if (!document.hidden) refreshWebMcp({ fresh: true }).catch(() => {});
+      }, 5000);
     }
   }
 
   function closeSheet() {
+    if (!controlsDrawer.classList.contains("open")) return;
     // Return focus to the gear only if it was inside the drawer.
     if (controlsDrawer.contains(document.activeElement)) {
       controlsToggleBtn?.focus({ preventScroll: true });
@@ -140,12 +149,17 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   async function syncTabsAndWebMcp({ currentWindowOnly = false } = {}) {
+    const inventory = discoverAllWebMcpTabs({ currentWindowOnly });
+    void refreshWebMcp().catch(() => {});
+    const discovery = await inventory;
+    await refreshWebMcp({ discovery, partial: currentWindowOnly });
     const indexRes = await indexAllOpenTabs({
       currentWindowOnly,
       force: false,
       onProgress: (m) => chat.setStatus(m),
+      webMcpScans: discovery.scans,
     });
-    await Promise.all([refreshIndexStats(), refreshWebMcp({ scanAll: true })]);
+    await refreshIndexStats();
     return indexRes;
   }
 
@@ -273,7 +287,11 @@ export function createControlsDrawer({ llm, chat }) {
       (t) => !t.annotations?.debugging,
     );
     const totalAcrossTabs = countAllWebMcpTools();
-    const badgeCount = Math.max(activeTools.length, totalAcrossTabs);
+    const cachedActiveCount =
+      allWebMcp.tabsWithTools.find(
+        (entry) => entry.tabId === activeWebMcp.tabId,
+      )?.toolCount ?? 0;
+    const badgeCount = totalAcrossTabs - cachedActiveCount + activeTools.length;
     webMcpDrawerBadge.textContent = String(badgeCount);
 
     webMcpDemoBtn.setAttribute("aria-pressed", String(activeWebMcp.demoActive));
@@ -319,7 +337,7 @@ export function createControlsDrawer({ llm, chat }) {
     }
 
     const otherTabs = (allWebMcp.tabsWithTools || []).filter(
-      (e) => !e.active || !activeTools.length,
+      (entry) => entry.tabId !== activeWebMcp.tabId,
     );
     for (const entry of otherTabs) {
       const btn = document.createElement("button");
@@ -354,29 +372,79 @@ export function createControlsDrawer({ llm, chat }) {
     }
 
     const tabCount = otherTabs.length + Number(activeTools.length > 0);
+    const failed = (allWebMcp.failedTabs || 0) > 0 || activeWebMcp.scanFailed;
     webMcpStatus.textContent = tabCount
-      ? `WebMCP tools on ${tabCount} open tab${tabCount === 1 ? "" : "s"}`
-      : activeWebMcp.restricted
-        ? "Open an HTTPS page for tools"
-        : !activeWebMcp.supported
-          ? "WebMCP is off in this browser"
-          : "No tools on open tabs";
+      ? `WebMCP tools on ${tabCount} open tab${tabCount === 1 ? "" : "s"}${failed ? " · some pages couldn’t be checked" : ""}`
+      : failed
+        ? "Couldn’t check some pages for WebMCP tools"
+        : activeWebMcp.restricted
+          ? "Open an HTTPS or localhost page for tools"
+          : !activeWebMcp.supported
+            ? "WebMCP API unavailable on this page"
+            : "No WebMCP tools found";
   }
 
-  async function refreshWebMcp({ tabId = null, scanAll = false } = {}) {
-    if (typeof chrome === "undefined" || !chrome.tabs) return activeWebMcp;
-    let targetId = tabId;
-    if (!targetId) {
-      const active = await getActiveTabInfo();
-      targetId = active?.id ?? null;
-    }
+  let refreshRevision = 0;
+  let inventoryRevision = 0;
 
-    activeWebMcp = await discoverWebMcpTools(targetId);
-    if (scanAll || controlsDrawer.classList.contains("open")) {
-      allWebMcp = await discoverAllWebMcpTabs({ currentWindowOnly: false });
+  async function refreshWebMcp({
+    scanAll = false,
+    discovery = null,
+    partial = false,
+    fresh = false,
+  } = {}) {
+    if (typeof chrome === "undefined" || !chrome.tabs) return activeWebMcp;
+    const revision = ++refreshRevision;
+    if (scanAll && !discovery) {
+      const inventory = discoverAllWebMcpTabs({ fresh: false });
+      void refreshWebMcp().catch(() => {});
+      const scanned = await inventory;
+      if (revision <= inventoryRevision) return activeWebMcp;
+      return refreshWebMcp({ discovery: scanned });
     }
-    renderWebMcpSection();
+    const fullScan = discovery;
+    const tab = await getActiveTabInfo();
+    const tabScan = fullScan?.scans.get(tab?.id);
+    const active =
+      tabScan?.tabUrl && tabScan.tabUrl === tab?.url
+        ? tabScan
+        : await discoverWebMcpTools(tab?.id, tab, { fresh });
+    if (fullScan && revision >= inventoryRevision) {
+      const failedTabs = [...fullScan.scans.values()].filter(
+        (scan) => scan.scanFailed,
+      ).length;
+      inventoryRevision = revision;
+      allWebMcp = partial
+        ? {
+            failedTabs,
+            tabsWithTools: [
+              ...allWebMcp.tabsWithTools.filter(
+                (entry) => !fullScan.scans.has(entry.tabId),
+              ),
+              ...fullScan.tabsWithTools,
+            ],
+          }
+        : { tabsWithTools: fullScan.tabsWithTools, failedTabs };
+    }
+    if (revision === refreshRevision) {
+      const activeChanged =
+        JSON.stringify(activeWebMcp) !== JSON.stringify(active);
+      activeWebMcp = active;
+      if (activeChanged || fullScan) renderWebMcpSection();
+    } else if (fullScan && revision === inventoryRevision) {
+      renderWebMcpSection();
+    }
     return activeWebMcp;
+  }
+
+  function removeWebMcpTab(tabId) {
+    invalidateWebMcpDiscovery(tabId);
+    allWebMcp.tabsWithTools = allWebMcp.tabsWithTools.filter(
+      (entry) => entry.tabId !== tabId,
+    );
+    inventoryRevision = ++refreshRevision;
+    if (activeWebMcp.tabId === tabId) activeWebMcp = { tools: [] };
+    renderWebMcpSection();
   }
 
   webMcpDemoBtn.onclick = async () => {
@@ -392,7 +460,8 @@ export function createControlsDrawer({ llm, chat }) {
     webMcpDemoBtn.disabled = true;
     try {
       const res = await toggleDemoWebMcpTools(active.id);
-      await refreshWebMcp({ tabId: active.id, scanAll: true });
+      invalidateWebMcpDiscovery(active.id);
+      await refreshWebMcp();
       closeSheet();
       chat.postZeroTokenCard({
         badge: "WebMCP Demo",
@@ -419,12 +488,14 @@ export function createControlsDrawer({ llm, chat }) {
 
   updateContextMeter();
   refreshIndexStats().catch(() => {});
-  refreshWebMcp({ scanAll: true }).catch(() => {});
+  refreshWebMcp().catch(() => {});
 
   return {
     updateContextMeter,
     refreshIndexStats,
     refreshWebMcp,
+    removeWebMcpTab,
+    closeSheet,
     triggerSyncTabs: () => syncTabsBtn.click(),
   };
 }

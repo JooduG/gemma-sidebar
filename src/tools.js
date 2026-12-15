@@ -100,7 +100,7 @@ async function confirmAndCloseTabs({
 export const AGENT_SYSTEM_PROMPT = [
   "You are a concise, accurate local browser assistant running on-device in Chrome.",
   "You have 6 stable browser tools: search_memory, read_tabs, list_tabs, manage_tabs, organize_tabs, and invoke_webmcp.",
-  "Use list_tabs(includeWebMcp=true) or search_memory to discover tabs and any WebMCP tools exposed on live pages. Prefer invoke_webmcp over scraping page text whenever a relevant WebMCP tool exists on a tab.",
+  "For WebMCP on the sending tab, omit tabId. For another tab, use a user-attached tab or discover the exact tool with list_tabs(includeWebMcp=true) in this turn. Never guess IDs or names. Do not retry an invocation automatically.",
   "Use read_tabs with mode='chunks' (with a query) for targeted facts, mode='digest' for 0-token multi-tab summaries, and reserve mode='raw' only when exact verbatim text is specifically needed.",
   "Use organize_tabs to preview semantic tab clusters or semantic near-duplicates; always wait for user confirmation before calling manage_tabs to group or close tabs.",
   "CRITICAL: Whenever any returned tab has isInactive=true (or status starting with INACTIVE), explicitly state in your reply that the tab is currently inactive/discarded (mentioning cached date or title-only source, and that focusing it will reload the page).",
@@ -277,14 +277,14 @@ export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "invoke_webmcp",
     description:
-      "Execute a discovered WebMCP page tool (document.modelContext) on the active tab or any live background tab. Mutating/consequential tools automatically prompt for user confirmation.",
+      "Execute a discovered WebMCP page tool (document.modelContext) on the active tab or any live background tab. Every invocation prompts for user confirmation.",
     inputSchema: {
       type: "object",
       properties: {
         tabId: {
           type: "integer",
           description:
-            "Target live tab ID (defaults to the active tab if omitted).",
+            "Omit for the tab active when the request was sent. Otherwise use a user-attached tab or matching live discovery from this turn.",
         },
         toolName: {
           type: "string",
@@ -330,7 +330,12 @@ async function readActiveTabWithOcrFallback(tab, maxChars, onStatus) {
 export async function executeTool(
   name,
   rawArgs = {},
-  { confirmAction = null, signal = null, onStatus = null } = {},
+  {
+    confirmAction = null,
+    signal = null,
+    onStatus = null,
+    webMcpContext = null,
+  } = {},
 ) {
   const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
 
@@ -625,6 +630,10 @@ export async function executeTool(
         let webMcpScan = null;
         if (includeWebMcp) {
           webMcpScan = await discoverAllWebMcpTabs({ currentWindowOnly });
+          for (const [id, scan] of webMcpScan.scans) {
+            webMcpContext?.discovered.delete(id);
+            if (!scan.scanFailed) webMcpContext?.discovered.set(id, scan);
+          }
           const byTabId = new Map(
             webMcpScan.tabsWithTools.map((entry) => [entry.tabId, entry.tools]),
           );
@@ -865,24 +874,30 @@ export async function executeTool(
           });
         }
 
-        let targetTabId = Number.isInteger(Number(args.tabId))
-          ? Number(args.tabId)
-          : null;
-        if (!targetTabId) {
-          const active = await getActiveTabInfo();
-          targetTabId = active?.id ?? null;
+        const active = webMcpContext?.activeTab;
+        const targetTabId = args.tabId ?? active?.id;
+        if (!Number.isSafeInteger(targetTabId) || targetTabId < 1) {
+          return toolError(
+            "no verified target tab",
+            "Use the sending tab or a verified tab from this turn.",
+          );
+        }
+        const isDefault = targetTabId === active?.id;
+        const selected = webMcpContext?.selectedTabs.has(targetTabId);
+        const discovered = webMcpContext?.discovered.get(targetTabId);
+        const knownTools = discovered?.tools.filter(
+          (tool) => tool.name === toolName && !tool.annotations?.debugging,
+        );
+        if (!isDefault && !selected && knownTools?.length !== 1) {
+          return toolError(
+            "unverified target tab",
+            "Discover this exact tool with list_tabs and includeWebMcp=true, or attach the target tab.",
+          );
         }
 
-        if (!targetTabId) {
-          return makeToolResult({
-            ok: false,
-            found: false,
-            summary: "no target tab",
-            data: { error: "No target tab available for invoke_webmcp." },
-          });
-        }
-
-        const scan = await discoverWebMcpTools(targetTabId);
+        const scan = await discoverWebMcpTools(targetTabId, null, {
+          watchForApproval: true,
+        });
         if (scan.restricted) {
           return makeToolResult({
             ok: false,
@@ -903,9 +918,34 @@ export async function executeTool(
           });
         }
 
-        const matchedTool = (scan.tools || []).find(
+        const candidates = scan.tools.filter(
           (t) => !t.annotations?.debugging && t.name === toolName,
         );
+        if (scan.scanFailed || candidates.length > 1) {
+          return toolError(
+            "WebMCP tool could not be verified",
+            "Discovery was incomplete or more than one page tool has that name. No tool was run.",
+          );
+        }
+        const [matchedTool] = candidates;
+        const expectedUrl = isDefault
+          ? active.url
+          : selected
+            ? webMcpContext.selectedTabs.get(targetTabId)
+            : discovered.tabUrl;
+        if (
+          (expectedUrl && scan.tabUrl !== expectedUrl) ||
+          (!isDefault &&
+            !selected &&
+            matchedTool &&
+            (matchedTool.documentId !== knownTools[0].documentId ||
+              matchedTool.fingerprint !== knownTools[0].fingerprint))
+        ) {
+          return toolError(
+            "target changed",
+            "The tab or tool changed. Discover it again before running it.",
+          );
+        }
 
         if (!matchedTool) {
           const available = (scan.tools || [])
@@ -928,7 +968,7 @@ export async function executeTool(
           targetTabId,
           matchedTool,
           args.args || {},
-          { confirmAction },
+          { confirmAction, signal },
         );
 
         return {

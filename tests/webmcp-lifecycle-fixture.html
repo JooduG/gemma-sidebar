@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WebMCP lifecycle fixture</title>
+<h1>WebMCP lifecycle fixture</h1>
+<p>Serve on localhost in Chrome with WebMCP enabled. This page sends no data.</p>
+<ol>
+  <li>Open Varde Workspace on this tab. Confirm <code>preview_late_note</code> is absent. Click Register after 2 seconds. The tool should appear without closing Workspace (allow up to 10 seconds).</li>
+  <li>Ask Varde to call <code>preview_late_note</code> on the sending tab with note <code>Hello</code>. Before confirming, click Replace registered tool, then confirm the old request. It should be rejected and the execution count must remain zero.</li>
+  <li>Send a fresh request and confirm. The execution count should increase to one. Do not run other fixture calls in parallel.</li>
+</ol>
+<button type="button" id="register">Register after 2 seconds</button>
+<button type="button" id="replace" disabled>Replace registered tool</button>
+<p><output id="status">Tool not registered</output></p>
+<p><output id="result">Executions: 0</output></p>
+<script>
+  const mc = document.modelContext;
+  const status = document.querySelector('#status');
+  const result = document.querySelector('#result');
+  const register = document.querySelector('#register');
+  const replace = document.querySelector('#replace');
+  let ctrl;
+  let version = 0;
+  let runs = 0;
+  async function update() {
+    ctrl?.abort();
+    ctrl = new AbortController();
+    const revision = ++version;
+    try {
+      await mc.registerTool({
+        name: 'preview_late_note',
+        description: 'Preview a local test note (fixture revision ' + revision + ')',
+        inputSchema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+        execute({ note }) {
+          result.textContent = 'Executions: ' + ++runs + ' — ' + note;
+          return { revision, runs };
+        },
+      }, { signal: ctrl.signal });
+      status.textContent = 'Registered revision ' + revision;
+      replace.disabled = false;
+    } catch (err) {
+      status.textContent = 'Registration failed: ' + err.message;
+      register.disabled = false;
+    }
+  }
+  register.onclick = () => {
+    register.disabled = true;
+    status.textContent = 'Registration scheduled';
+    const pending = new Promise((resolve) => setTimeout(resolve, 2000)).then(update);
+    mc.waitForToolsUntil?.(pending);
+  };
+  replace.onclick = () => { replace.disabled = true; void update(); };
+  if (typeof mc?.registerTool !== 'function') {
+    register.disabled = true;
+    status.textContent = 'WebMCP registration API unavailable; check Chrome and its WebMCP flag.';
+  }
+</script>

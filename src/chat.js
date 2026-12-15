@@ -126,6 +126,8 @@ export function createChatController({
   onIndexMutated = null,
   onWebMcpMutated = null,
   onRequestSyncTabs = null,
+  onOpenModeOptions = null,
+  onCloseWorkspace = null,
 }) {
   for (const el of document.querySelectorAll("[data-brand-name]")) {
     el.textContent = BRAND.name;
@@ -154,6 +156,7 @@ export function createChatController({
   const mentionHeader = document.getElementById("mentionHeader");
   const mentionList = document.getElementById("mentionList");
 
+  const modeOptionsToggleBtn = document.getElementById("modeOptionsToggleBtn");
   const modeOptionsDrawer = document.getElementById("modeOptionsDrawer");
   const modeTabBtns = [...document.querySelectorAll(".mode-tab")];
   const contextTrigger = document.getElementById("contextTrigger");
@@ -196,6 +199,7 @@ export function createChatController({
   const runBtn = document.getElementById("runBtn");
 
   const allControls = [
+    modeOptionsToggleBtn,
     ...modeTabBtns,
     contextTrigger,
     contextClearBtn,
@@ -475,6 +479,7 @@ export function createChatController({
     document.documentElement.dataset.generating = String(isBusy);
     modeOptionsDrawer.classList.toggle("open", modeOptionsOpen);
     modeOptionsDrawer.inert = !modeOptionsOpen;
+    modeOptionsToggleBtn.setAttribute("aria-expanded", String(modeOptionsOpen));
     if (!modeOptionsOpen) {
       for (const pop of modeOptionsDrawer.querySelectorAll(":popover-open")) {
         pop.hidePopover();
@@ -686,6 +691,7 @@ export function createChatController({
     }
 
     const attachedSnapshot = [...attachedTabs.values()];
+    const sendTab = getActiveTabInfo().catch(() => null);
     const chipPrefix = attachedSnapshot.length
       ? `${attachedSnapshot.map((t) => `[@${t.title}]`).join(" ")}\n`
       : "";
@@ -717,6 +723,7 @@ export function createChatController({
 
     try {
       const info = llm.getSessionInfo();
+      const active = await sendTab;
       let payload;
 
       if (captureAsset?.blob) {
@@ -800,7 +807,6 @@ export function createChatController({
             "Active scope: All open browser tabs. Use search_memory / read_tabs as needed.",
           );
         } else {
-          const active = await getActiveTabInfo();
           if (info.agentEnabled) {
             if (active?.url) {
               contextBlocks.push(
@@ -825,6 +831,13 @@ export function createChatController({
       const turnResult = await llm.runTurn({
         payload,
         userSummaryText: cleanPrompt,
+        webMcpContext: {
+          activeTab: active,
+          selectedTabs: new Map(
+            attachedSnapshot.map((tab) => [tab.tabId, tab.url]),
+          ),
+          discovered: new Map(),
+        },
         needsImage: Boolean(bitmap),
         signal,
         onStatus: (m) => aiMsg.setStatusLine(m),
@@ -1315,12 +1328,35 @@ export function createChatController({
 
   // ---------- Event Wiring ----------
 
+  function setModeOptions(open) {
+    if (open) onOpenModeOptions?.();
+    if (!open && modeOptionsDrawer.contains(document.activeElement)) {
+      modeOptionsToggleBtn.focus({ preventScroll: true });
+    }
+    modeOptionsOpen = open;
+    updateComposerUI();
+  }
+
+  modeOptionsToggleBtn.onclick = () => setModeOptions(!modeOptionsOpen);
+  for (const el of [modeOptionsDrawer, modeOptionsToggleBtn]) {
+    el.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        modeOptionsOpen &&
+        !modeOptionsDrawer.querySelector(":popover-open")
+      ) {
+        event.preventDefault();
+        setModeOptions(false);
+      }
+    });
+  }
+
   function switchMode(nextMode, { toggleIfActive = false } = {}) {
     if (isBusy || !MODE_CONFIG[nextMode]) return;
     if (nextMode === mode) {
       if (toggleIfActive) {
-        modeOptionsOpen = !modeOptionsOpen;
-        updateComposerUI();
+        setModeOptions(!modeOptionsOpen);
       }
       return;
     }
@@ -1355,6 +1391,10 @@ export function createChatController({
   for (const card of document.querySelectorAll("[data-quick-action]")) {
     card.addEventListener("click", () => {
       if (isBusy) return;
+      if (card.closest("#controlsDrawer")) {
+        onCloseWorkspace?.();
+        composerInput.focus();
+      }
       const action = card.dataset.quickAction;
       if (action === "summarize-tab") {
         mode = "summarize";
@@ -1617,6 +1657,9 @@ export function createChatController({
 
   return {
     isBusy: () => isBusy,
+    closeModeOptions: () => {
+      if (modeOptionsOpen) setModeOptions(false);
+    },
     setStatus,
     postNotice,
     postZeroTokenCard,

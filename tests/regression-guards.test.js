@@ -3,7 +3,10 @@ import test from "node:test";
 import { createLlmController } from "../src/llm.js";
 import { executeTool } from "../src/tools.js";
 import {
+  discoverAllWebMcpTabs,
+  discoverWebMcpTools,
   executeWebMcpTool,
+  invalidateWebMcpDiscovery,
   normalizeSchema,
   spotlightUntrusted,
   validateAgainstOutputSchema,
@@ -60,6 +63,8 @@ test("webmcp: executeWebMcpTool is fail-closed (always confirms & always spotlig
         name: "read_data",
         origin: "https://example.com",
         frameId: 0,
+        documentId: "doc-test",
+        fingerprint: "signature",
         annotations: { readOnlyHint: true, untrustedContentHint: false },
       },
       {},
@@ -237,5 +242,131 @@ test("tools: read_tabs mode='raw' returns raw tabs instead of falling through to
     assert.equal(res.data.tabs[0].text, "Example body text");
   } finally {
     globalThis.chrome = origChrome;
+  }
+});
+
+test("webmcp: inventory prioritizes the active tab, coalesces and bounds concurrent scans", async () => {
+  const original = globalThis.chrome;
+  const tabs = Array.from({ length: 40 }, (_, i) => ({
+    id: 100 + i,
+    url: "https://example.com/" + i,
+    active: i === 39,
+  }));
+  let running = 0;
+  let peak = 0;
+  const started = [];
+  globalThis.chrome = {
+    tabs: { query: async () => tabs },
+    scripting: {
+      async executeScript({ target }) {
+        started.push(target.tabId);
+        peak = Math.max(peak, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        running--;
+        return [{ frameId: 0, result: { supported: true, tools: [] } }];
+      },
+    },
+  };
+  try {
+    const [first, second] = await Promise.all([
+      discoverAllWebMcpTabs(),
+      discoverAllWebMcpTabs(),
+    ]);
+    assert.equal(started[0], 139);
+    assert.equal(started.length, 40);
+    assert.equal(peak, 4);
+    assert.equal(first.scans.size, 40);
+    assert.equal(second.scans.size, 40);
+  } finally {
+    tabs.forEach(({ id }) => invalidateWebMcpDiscovery(id));
+    globalThis.chrome = original;
+  }
+});
+
+test("webmcp: pins the sending tab, rejects guessed tabs and rechecks registry at approval", async () => {
+  const oldChrome = globalThis.chrome;
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const registryKey = Symbol.for("varde.webmcp.registry");
+  let runs = 0;
+  const targets = [];
+  let tool = null;
+  const mc = new EventTarget();
+  mc.getTools = async () => (tool ? [tool] : []);
+  mc.executeTool = async () => ({ runs: ++runs });
+  const url = "https://example.com/";
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { modelContext: mc },
+  });
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: { origin: "https://example.com" },
+  });
+  globalThis.chrome = {
+    tabs: {
+      query: async () => [{ id: 202, url, active: true }],
+      get: async (id) => ({ id, title: "Fixture", url }),
+    },
+    scripting: {
+      async executeScript({ target, args, func }) {
+        targets.push(target);
+        const boundedArgs = args.with(
+          args.length === 2 ? 0 : args.length - 1,
+          80,
+        );
+        return [
+          {
+            frameId: 0,
+            documentId: "fixture-doc",
+            result: await func(...boundedArgs),
+          },
+        ];
+      },
+    },
+  };
+  const webMcpContext = {
+    activeTab: { id: 201, url },
+    selectedTabs: new Map(),
+    discovered: new Map(),
+  };
+  try {
+    assert.equal((await discoverWebMcpTools(201)).tools.length, 0);
+    tool = { name: "preview_late_note", description: "Preview locally" };
+    const registered = await discoverWebMcpTools(201);
+    assert.equal(registered.scanFailed, false);
+    assert.equal(registered.tools.length, 1);
+    const count = targets.length;
+    const guessed = await executeTool(
+      "invoke_webmcp",
+      { tabId: 202, toolName: tool.name },
+      { webMcpContext },
+    );
+    assert.equal(guessed.ok, false);
+    assert.equal(targets.length, count);
+    const invoke = (confirmAction) =>
+      executeTool(
+        "invoke_webmcp",
+        { toolName: tool.name },
+        { webMcpContext, confirmAction },
+      );
+    const stale = await invoke(async () => {
+      mc.dispatchEvent(new Event("toolchange"));
+      return true;
+    });
+    assert.equal(stale.ok, false);
+    assert.equal(runs, 0);
+    assert.equal((await invoke(async () => true)).ok, true);
+    assert.equal(runs, 1);
+    assert.ok(targets.every((target) => target.tabId === 201));
+    assert.deepEqual(targets.at(-1).documentIds, ["fixture-doc"]);
+  } finally {
+    invalidateWebMcpDiscovery(201);
+    delete globalThis[registryKey];
+    if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument);
+    else delete globalThis.document;
+    if (oldLocation) Object.defineProperty(globalThis, "location", oldLocation);
+    else delete globalThis.location;
+    globalThis.chrome = oldChrome;
   }
 });

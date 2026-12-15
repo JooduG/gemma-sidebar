@@ -30,8 +30,10 @@ const chat = createChatController({
   onQuotaChange: (quota, sessionInfo) =>
     drawer?.updateContextMeter(quota, sessionInfo),
   onIndexMutated: () => drawer?.refreshIndexStats(),
-  onWebMcpMutated: () => drawer?.refreshWebMcp({ scanAll: true }),
+  onWebMcpMutated: () => drawer?.refreshWebMcp().catch(() => {}),
   onRequestSyncTabs: () => drawer?.triggerSyncTabs(),
+  onOpenModeOptions: () => drawer?.closeSheet(),
+  onCloseWorkspace: () => drawer?.closeSheet(),
 });
 
 drawer = createControlsDrawer({ llm, chat });
@@ -139,9 +141,9 @@ function scheduleOpenTabsPrune() {
   }, 500);
 }
 
-function refreshActivePanelState(tabId = null) {
+function refreshActivePanelState() {
   if (!hasExtensionApis || chat.isBusy()) return;
-  drawer.refreshWebMcp({ tabId, scanAll: false });
+  drawer.refreshWebMcp().catch(() => {});
   chat.refreshActiveTabContext();
 }
 
@@ -168,25 +170,33 @@ if (hasExtensionApis) {
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     attachSelectionWatcher(tabId);
     schedulePassiveSnapshot(tabId);
-    refreshActivePanelState(tabId);
+    refreshActivePanelState();
   });
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) scheduleOpenTabsPrune();
+    if (
+      changeInfo.url ||
+      changeInfo.status === "loading" ||
+      changeInfo.discarded
+    ) {
+      drawer.removeWebMcpTab(tabId);
+    }
     if (changeInfo.status === "complete" && tab?.active) {
       attachSelectionWatcher(tabId);
       schedulePassiveSnapshot(tabId);
-      refreshActivePanelState(tabId);
+      refreshActivePanelState();
     }
     if ("groupId" in changeInfo && tab?.active) {
       chat.refreshActiveTabContext();
     }
   });
 
-  chrome.tabs.onRemoved.addListener(() => {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    drawer.removeWebMcpTab(tabId);
     scheduleOpenTabsPrune();
     if (!chat.isBusy()) {
-      drawer.refreshWebMcp({ scanAll: true });
+      drawer.refreshWebMcp().catch(() => {});
       chat.refreshActiveTabContext();
     }
   });
@@ -202,7 +212,7 @@ if (hasExtensionApis) {
     try {
       const tab = await getActiveTabInfo();
       if (tab?.id) attachSelectionWatcher(tab.id);
-      refreshActivePanelState(tab?.id ?? null);
+      refreshActivePanelState();
     } catch {
       // Ignore focus race
     }

@@ -496,6 +496,7 @@ export function createLlmController({
     onStatus = null,
     onCompacted = null,
     confirmAction = null,
+    webMcpContext = null,
   }) {
     if (signal?.aborted) {
       return {
@@ -567,6 +568,7 @@ export function createLlmController({
             }
             const envelope = await executeTool(call.name, call.arguments, {
               confirmAction,
+              webMcpContext,
               signal,
               onStatus,
             });
