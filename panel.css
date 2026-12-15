@@ -632,7 +632,7 @@ main:has(.msg) .empty-state,
 .console-pill,
 .mode-options-drawer {
   inline-size: calc(100% - 1rem);
-  margin: 0 auto;
+  margin: 0.5rem auto 0;
 }
 
 .console-pill {
