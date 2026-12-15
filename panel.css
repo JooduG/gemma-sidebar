@@ -276,7 +276,9 @@
   }
 
   ::placeholder {
-    color: var(--color-frozen);
+    font-style: italic;
+    color: inherit;
+    opacity: 0.65;
   }
 
   /* Native <select> faces are unused: the options-row dropdowns are custom
@@ -700,6 +702,7 @@
   }
 
   .pill-input-row {
+    position: relative;
     align-items: center;
     padding: var(--spacing-tight);
   }
@@ -1003,6 +1006,19 @@
     border-top: var(--border-subtle);
   }
 
+  .workspace-panel.open ~ .pill-input-row::before {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--spacing-standard);
+    pointer-events: none;
+    content: "";
+    border-block-start: var(--border-subtle);
+  }
+
+  .workspace-panel h2.eyebrow {
+    color: inherit;
+  }
+
   .workspace-tabs-row {
     flex-wrap: wrap;
   }
@@ -1017,6 +1033,10 @@
 
   #web-mcp-status {
     flex: 1;
+    min-width: 0;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   .context-popover:not(:popover-open) {

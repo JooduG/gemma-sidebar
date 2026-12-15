@@ -355,12 +355,12 @@ export function createControlsDrawer({ llm, chat }) {
 
     const tabCount = otherTabs.length + Number(activeTools.length > 0);
     webMcpStatus.textContent = tabCount
-      ? `WebMCP tools on ${tabCount} open tab${tabCount === 1 ? "" : "s"}.`
+      ? `WebMCP tools on ${tabCount} open tab${tabCount === 1 ? "" : "s"}`
       : activeWebMcp.restricted
-        ? "Open an HTTPS page for tools."
+        ? "Open an HTTPS page for tools"
         : !activeWebMcp.supported
-          ? "WebMCP is off in this browser."
-          : "No tools on open tabs.";
+          ? "WebMCP is off in this browser"
+          : "No tools on open tabs";
   }
 
   async function refreshWebMcp({ tabId = null, scanAll = false } = {}) {
