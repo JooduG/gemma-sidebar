@@ -90,11 +90,7 @@ function resolveRefs(value) {
 }
 
 function generateCss(data) {
-  const lines = [
-    "/* Generated from DESIGN.md by scripts/sync-tokens.mjs — do not edit by hand. */",
-    "",
-    ":root {",
-  ];
+  const lines = [":root {"];
 
   for (const [section, prefix] of Object.entries(CSS_PREFIX)) {
     for (const [key, val] of Object.entries(data[section] ?? {})) {
@@ -137,7 +133,20 @@ function generateCss(data) {
     lines.push("}", "");
   }
 
-  return lines.join("\n");
+  // Wrap in @layer tokens: this file used to be unlayered, and unlayered
+  // author CSS beats ALL layered rules — so .ui-panel/.ui-button padding and
+  // label casing in here silently overrode the component layers in panel.css
+  // (console-pill padding, mode-tab casing, icon-button padding, ...).
+  // The tokens layer is declared weakest, which restores the intended order.
+  const body = lines.map((l) => (l ? `  ${l}` : l));
+  return [
+    "/* Generated from DESIGN.md by scripts/sync-tokens.mjs — do not edit by hand. */",
+    "",
+    "@layer tokens {",
+    ...body,
+    "}",
+    "",
+  ].join("\n");
 }
 
 const markdown = fs.readFileSync(DESIGN_PATH, "utf8");

@@ -14,6 +14,12 @@
   font-display: swap;
 }
 
+/* Cascade layers (css.md §2): explicit priority zones, declared upfront.
+   Order mirrors the former source order exactly, so every cascade outcome
+   is preserved — including the [hidden]-last rule, which lives alone in
+   the final layer and still beats every display rule above it. */
+@layer reset, tokens, elements, primitives, feed, console, dock, controls, motion, overrides;
+
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
@@ -22,78 +28,1213 @@
   font-display: swap;
 }
 
-*,
-::after,
-::before {
-  box-sizing: border-box;
+@layer reset {
+  *,
+  ::after,
+  ::before {
+    box-sizing: border-box;
+  }
 }
 
-:root {
-  --border-subtle: 1px solid
-    color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
+@layer tokens {
+  :root {
+    --border-subtle: 1px solid
+      color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
 
-  /* Single width token for the options-row controls: context trigger,
-     tone/length combos, and chat toggles all share it so the three
-     dropdowns (and buttons) stay uniform. */
-  --drawer-control-width: 6.5rem;
-  --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
+    /* Single width token for the options-row controls: context trigger,
+       tone/length combos, and chat toggles all share it so the three
+       dropdowns (and buttons) stay uniform. */
+    --drawer-control-width: 6.5rem;
+    --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
 
-  /* Scrollbar thumb carries its own contrast: the track stays transparent,
-     so the thumb must read against the panel background (WCAG 1.4.11). */
-  --scrollbar-thumb: color-mix(in oklch, var(--color-frozen) 80%, transparent);
-  --scrollbar-track: transparent;
-
-  /* Drawer choreography: a slow unfurl on open, a quicker (but visible)
-     fold on close. Bare durations so the visibility delay can reuse them;
-     open rides the standard ease-out, close a soft ease-in-out so the fold
-     spreads across its whole (shorter) run instead of snapping shut.
-     Derived from --motion-standard-duration so reduced-motion still
-     collapses them. */
-  --drawer-open-duration: calc(var(--motion-standard-duration) * 1.6);
-  --drawer-close-duration: calc(var(--motion-standard-duration) * 0.85);
-  --drawer-close-easing: cubic-bezier(0.65, 0, 0.35, 1);
-}
-
-body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  margin: 0;
-  container-type: inline-size;
-  overflow: hidden;
-  font-family: var(--type-body-font-family);
-  font-size: var(--type-body-font-size);
-  font-weight: var(--type-body-font-weight);
-  font-feature-settings: var(--type-body-font-feature-settings);
-  line-height: var(--type-body-line-height);
-  color: var(--color-frisk);
-  background:
-    radial-gradient(
-      65% 55% at 15% 10%,
-      color-mix(in oklch, var(--color-bg-3) 65%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      60% 50% at 88% 85%,
-      color-mix(in oklch, var(--color-bg-4) 55%, transparent),
-      transparent 72%
-    ),
-    linear-gradient(
-      160deg in oklch,
-      var(--color-bg-1),
-      var(--color-bg-2) 55%,
-      var(--color-bg-1)
+    /* Scrollbar thumb carries its own contrast: the track stays transparent,
+       so the thumb must read against the panel background (WCAG 1.4.11). */
+    --scrollbar-thumb: color-mix(
+      in oklch,
+      var(--color-frozen) 80%,
+      transparent
     );
-  -webkit-font-smoothing: antialiased;
+    --scrollbar-track: transparent;
+
+    /* Drawer choreography: a slow unfurl on open, a quicker (but visible)
+       fold on close. Bare durations so the visibility delay can reuse them;
+       open rides the standard ease-out, close a soft ease-in-out so the fold
+       spreads across its whole (shorter) run instead of snapping shut.
+       Derived from --motion-standard-duration so reduced-motion still
+       collapses them. */
+    --drawer-open-duration: calc(var(--motion-standard-duration) * 1.6);
+    --drawer-close-duration: calc(var(--motion-standard-duration) * 0.85);
+    --drawer-close-easing: cubic-bezier(0.65, 0, 0.35, 1);
+  }
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+@layer elements {
+  :where(body) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    margin: 0;
+
+    /* Panel-width query container for the narrow @container rules below. */
+    container-type: inline-size;
+    overflow: hidden;
+    font-family: var(--type-body-font-family);
+    font-size: var(--type-body-font-size);
+    font-weight: var(--type-body-font-weight);
+    font-feature-settings: var(--type-body-font-feature-settings);
+    line-height: var(--type-body-line-height);
+    color: var(--color-frisk);
+    background:
+      radial-gradient(
+        65% 55% at 15% 10%,
+        color-mix(in oklch, var(--color-bg-3) 65%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        60% 50% at 88% 85%,
+        color-mix(in oklch, var(--color-bg-4) 55%, transparent),
+        transparent 72%
+      ),
+      linear-gradient(
+        160deg in oklch,
+        var(--color-bg-1),
+        var(--color-bg-2) 55%,
+        var(--color-bg-1)
+      );
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(h1, h2, h3, h4, h5, h6) {
+    margin: 0;
+    font-family: var(--type-heading-font-family);
+    font-size: var(--type-heading-font-size);
+    font-weight: var(--type-heading-font-weight);
+    line-height: var(--type-heading-line-height);
+  }
+
+  :where(b, strong) {
+    font-weight: 600;
+    color: var(--color-frisk);
+  }
+
+  button,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    background: none;
+    border: 0;
+  }
+
+  textarea {
+    cursor: text;
+  }
+
+  :disabled {
+    cursor: not-allowed;
+    filter: brightness(0.65) grayscale(0.45);
+  }
+
+  /* NOTE: list-item sizing lives here (not with the layout primitives
+     below) so these button-targeting rules precede button:active:enabled —
+     stylelint no-descending-specificity. */
+  ul.stack > li,
+  ul.sheet-actions-grid > li {
+    display: flex;
+    min-width: 0;
+  }
+
+  ul.stack > li > button,
+  ul.sheet-actions-grid > li > button {
+    flex: 1;
+    min-width: 0;
+  }
+
+  button:active:enabled {
+    filter: brightness(0.85);
+    transform: scale(0.94);
+  }
+
+  /* Focus follows the active tab: --mode-accent resolves per footer data-mode
+     and falls back to blue anywhere outside the console. */
+  :focus-visible {
+    outline: 2px solid var(--mode-accent, var(--color-blue));
+    outline-offset: 2px;
+  }
+
+  .skip-link {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 0;
+    clip-path: inset(50%);
+  }
+
+  .skip-link:focus {
+    position: fixed;
+    inset-inline-start: var(--spacing-tight);
+    top: var(--spacing-tight);
+    z-index: 100;
+    inline-size: auto;
+    block-size: auto;
+    padding: var(--spacing-tight);
+    color: var(--color-chalk);
+    background: var(--color-blue);
+    border-radius: var(--rounded-sharp);
+    clip-path: none;
+  }
+
+  :where(svg) {
+    flex-shrink: 0;
+    width: 1em;
+    height: 1em;
+  }
+
+  /* ---------- Global HTML Elements ---------- */
+
+  :where(p) {
+    margin: 0;
+  }
+
+  p + p {
+    margin-top: var(--spacing-tight);
+  }
+
+  :where(ul, ol) {
+    padding-inline-start: var(--spacing-standard);
+    margin: var(--spacing-tight) 0;
+  }
+
+  :where(blockquote) {
+    padding-inline-start: var(--spacing-standard);
+    margin: var(--spacing-tight) 0;
+    color: var(--color-frozen);
+    box-shadow: inset 2px 0 0 var(--color-gunmetal);
+  }
+
+  :where(small) {
+    font-family: var(--type-mono-font-family);
+    font-size: var(--type-mono-font-size);
+    font-feature-settings: var(--type-mono-font-feature-settings);
+    color: var(--color-frozen);
+  }
+
+  :where(code, kbd) {
+    padding: var(--spacing-narrow) var(--spacing-narrow);
+    font-family: var(--type-mono-font-family);
+    font-size: 0.8em;
+    color: var(--color-frisk);
+    background: color-mix(
+      in oklch,
+      var(--color-chalk) 70%,
+      var(--color-frisk) 8%
+    );
+    border-radius: var(--rounded-sharp);
+  }
+
+  :where(pre) {
+    padding: var(--spacing-tight);
+    overflow-x: auto;
+    font-family: var(--type-mono-font-family);
+    background: color-mix(in oklch, var(--color-chalk) 80%, transparent);
+    border-radius: var(--rounded-sharp);
+  }
+
+  pre code {
+    padding: 0;
+    background: none;
+  }
+
+  details pre {
+    margin: var(--spacing-narrow) 0 0;
+    font-size: var(--type-mono-font-size);
+  }
+
+  details.is-ok svg {
+    color: var(--color-teal);
+  }
+
+  details.is-err svg {
+    color: var(--color-red);
+  }
+
+  details:not(.is-ok, .is-err, .is-empty) svg {
+    animation: spin 1s linear infinite;
+  }
+
+  :where(summary) {
+    display: flex;
+    gap: var(--spacing-tight);
+    align-items: center;
+    font-family: var(--type-mono-font-family);
+    font-size: var(--type-mono-font-size);
+    color: var(--color-frozen);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  details > summary::before {
+    color: var(--color-frozen);
+    content: "▸" / "";
+  }
+
+  details[open] > summary::before {
+    content: "▾" / "";
+  }
+
+  :where(output) {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--type-mono-font-family);
+    font-feature-settings: var(--type-mono-font-feature-settings);
+    color: var(--color-frisk);
+  }
+
+  textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 2rem;
+    max-height: 8rem;
+    padding: var(--spacing-tight) 0;
+    field-sizing: content;
+    resize: none;
+    outline: none;
+    background: transparent;
+    border: 0;
+  }
+
+  ::placeholder {
+    color: var(--color-frozen);
+  }
+
+  /* Native <select> faces are unused: the options-row dropdowns are custom
+     combos (button + popover, same component as the context trigger). */
+
+  :where(meter) {
+    flex: 1;
+    max-width: 5rem;
+    block-size: 4px;
+    padding: 0;
+    overflow: hidden;
+    appearance: none;
+    background: color-mix(in oklch, var(--color-gunmetal) 55%, transparent);
+    border-radius: var(--rounded-pill);
+  }
+
+  ::-webkit-meter-bar {
+    background: transparent;
+  }
+
+  ::-webkit-meter-optimum-value {
+    background: var(--color-blue);
+  }
+
+  ::-webkit-meter-suboptimum-value {
+    background: var(--color-yellow);
+  }
+
+  ::-webkit-meter-even-less-good-value {
+    background: var(--color-red);
+  }
+
+  :where(dialog) {
+    gap: var(--spacing-standard);
+    inline-size: calc(100% - var(--spacing-standard));
+    max-width: 34rem;
+    max-height: 90dvh;
+    padding: var(--spacing-standard);
+    margin: auto;
+    box-shadow: 0 1rem 2.5rem
+      color-mix(in oklch, var(--color-chalk) 80%, transparent);
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: color-mix(in oklch, var(--color-chalk) 65%, transparent);
+    backdrop-filter: blur(4px);
+  }
+
+  :where(main) {
+    flex: 1;
+    gap: var(--spacing-standard);
+    padding: var(--spacing-standard);
+    overflow-y: auto;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+  }
+}
+
+@layer primitives {
+  /* ---------- Reusable Layout & Text Primitives ---------- */
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-tight);
+  }
+
+  .bar {
+    display: flex;
+    gap: var(--spacing-tight);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cluster {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-tight);
+    align-items: center;
+  }
+
+  .stack:empty,
+  .cluster:empty {
+    display: none;
+  }
+
+  ul.stack,
+  ul.cluster,
+  ul.sheet-actions-grid {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .eyebrow {
+    font-family: var(--type-label-font-family);
+    font-size: var(--type-label-font-size);
+    font-weight: var(--type-label-font-weight);
+    color: var(--color-frozen);
+    text-transform: var(--type-label-text-transform);
+    letter-spacing: var(--type-label-letter-spacing);
+  }
+
+  .ui-panel,
+  .ui-input {
+    border: var(--border-subtle);
+    transition:
+      background var(--t-fast),
+      color var(--t-fast),
+      filter var(--t-fast),
+      transform var(--t-fast);
+  }
+
+  .ui-button,
+  .ui-badge {
+    display: inline-flex;
+    gap: var(--spacing-tight);
+    align-items: center;
+    justify-content: center;
+    transition:
+      background var(--t-fast),
+      color var(--t-fast),
+      filter var(--t-fast),
+      transform var(--t-fast);
+  }
+
+  .popover-item,
+  .mention-item {
+    padding: var(--spacing-tight);
+    background: transparent;
+    border: 0;
+  }
+
+  .is-gemma {
+    --tint: var(--color-blue);
+  }
+
+  .is-zero {
+    --tint: var(--color-teal);
+  }
+
+  .is-write {
+    --tint: var(--color-purple);
+  }
+
+  .is-rewrite {
+    --tint: var(--color-pink);
+  }
+
+  .is-warn {
+    --tint: var(--color-yellow);
+  }
+
+  .is-danger {
+    --tint: var(--color-red);
+  }
+
+  .is-gemma,
+  .is-zero,
+  .is-write,
+  .is-rewrite,
+  .is-warn,
+  .is-danger,
+  .is-mode,
+  .popover-item[aria-pressed="true"],
+  .inline-toggle[aria-pressed="true"] {
+    color: var(--tint, var(--mode-accent));
+    background: color-mix(
+      in oklch,
+      var(--tint, var(--mode-accent)) 15%,
+      transparent
+    );
+  }
+}
+
+@layer feed {
+  /* ---------- 1. Chat Feed & Markdown ---------- */
+
+  .empty-state {
+    gap: var(--spacing-standard);
+    padding: var(--spacing-tight) 0;
+  }
+
+  .empty-mark {
+    --size: 2.25rem;
+
+    border-radius: var(--rounded-sharp);
+  }
+
+  .empty-state button .stack,
+  .mention-item {
+    gap: var(--spacing-tight);
+    min-width: 0;
+  }
+
+  .copy-btn {
+    padding: var(--spacing-narrow) var(--spacing-tight);
+  }
+
+  .copy-btn,
+  .capture-dismiss-btn {
+    opacity: 0;
+    transition: opacity var(--t-fast);
+  }
+
+  .msg {
+    max-width: 100%;
+    padding: var(--spacing-tight) var(--spacing-standard);
+    overflow-wrap: anywhere;
+    box-shadow: inset 2px 0 0 var(--tint, var(--color-frozen));
+    animation: fadeSlide var(--t-fast);
+  }
+
+  .msg h1,
+  .msg h2,
+  .msg h3,
+  .msg h4 {
+    margin: var(--spacing-tight) 0;
+    line-height: 1.35;
+  }
+
+  .msg .msg-body pre {
+    position: relative;
+    padding: var(--spacing-standard);
+    margin: var(--spacing-tight) 0;
+    font-size: var(--type-mono-font-size);
+    line-height: 1.45;
+    background: color-mix(in oklch, var(--color-chalk) 88%, transparent);
+  }
+
+  .msg.user {
+    align-self: flex-end;
+    max-width: 88%;
+    background: color-mix(
+      in oklch,
+      var(--color-gunmetal) 55%,
+      var(--color-chalk)
+    );
+  }
+
+  .msg.notice {
+    --tint: var(--color-yellow);
+  }
+
+  .msg.error {
+    --tint: var(--color-red);
+  }
+
+  .msg-status {
+    font-size: var(--type-mono-font-size);
+    color: var(--color-frisk);
+  }
+
+  .stream-cursor {
+    color: var(--color-blue);
+    animation: blink 0.9s steps(2) infinite;
+  }
+
+  .msg-preview {
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 0;
+    cursor: pointer;
+    border-radius: var(--rounded-sharp);
+  }
+
+  .msg-preview img {
+    display: block;
+    max-width: 100%;
+    max-height: 12rem;
+    border-radius: inherit;
+  }
+
+  /* Text-grade hover rides the button system: brighten, never repaint. */
+  a,
+  summary,
+  .msg-preview {
+    transition: filter var(--t-fast);
+  }
+
+  a:hover,
+  summary:hover,
+  .msg-preview:hover {
+    filter: brightness(1.25);
+  }
+}
+
+@layer console {
+  /* ---------- 2. Console Dock, Thumbnails & Drawers ---------- */
+
+  footer {
+    --mode-accent: var(--color-blue);
+
+    position: relative;
+    z-index: 30;
+    flex-shrink: 0;
+    padding-top: var(--spacing-tight);
+  }
+
+  footer[data-mode="summarize"] {
+    --mode-accent: var(--color-teal);
+  }
+
+  footer[data-mode="write"] {
+    --mode-accent: var(--color-purple);
+  }
+
+  footer[data-mode="rewrite"] {
+    --mode-accent: var(--color-pink);
+  }
+
+  .status-row {
+    padding: 0 var(--spacing-standard);
+  }
+
+  main:has(.msg) .empty-state,
+  .status-row:has(> output:empty):has(> button[hidden]) {
+    display: none;
+  }
+
+  .capture-dismiss-btn {
+    --size: 1.25rem;
+
+    position: absolute;
+    top: -0.375rem;
+    right: -0.375rem;
+    background: var(--color-chalk);
+  }
+
+  .msg:hover .copy-btn,
+  .msg:focus-within .copy-btn,
+  .capture-dismiss-btn:focus-visible,
+  .capture-tray:hover .capture-dismiss-btn {
+    opacity: 1;
+  }
+
+  .capture-tray {
+    position: relative;
+    align-self: flex-start;
+    margin: 0 var(--spacing-standard);
+  }
+
+  .capture-thumb-btn {
+    inline-size: 6.75rem;
+    padding: var(--spacing-tight);
+    overflow: hidden;
+    text-align: center;
+    transition: border-color var(--t-fast);
+  }
+
+  .capture-thumb-btn:hover {
+    border-color: var(--mode-accent);
+  }
+
+  .capture-thumb-btn img {
+    display: block;
+    width: 100%;
+    height: 3.75rem;
+    object-fit: cover;
+    border-radius: var(--rounded-sharp);
+  }
+
+  .console-pill,
+  .mode-options-drawer {
+    inline-size: calc(100% - var(--spacing-standard));
+    margin: 0 auto;
+  }
+
+  .console-pill {
+    position: relative;
+    gap: 0;
+    padding: 0;
+    anchor-name: --console-pill;
+    border-radius: var(--rounded-soft);
+    box-shadow:
+      0 0 0 1px color-mix(in oklch, var(--mode-accent) 35%, transparent),
+      0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 16%, transparent);
+    transition: box-shadow var(--motion-standard-duration)
+      var(--motion-standard-easing);
+  }
+
+  /* Control focus (gear, send, drawer buttons) lights the pill halfway. */
+  .console-pill:focus-within {
+    box-shadow:
+      0 0 0 1px color-mix(in oklch, var(--mode-accent) 75%, transparent),
+      0 0 1.125rem -0.25rem
+        color-mix(in oklch, var(--mode-accent) 28%, transparent);
+  }
+
+  /* Typing focus is the full light-up: the ring follows the input field,
+     not just any focus inside the pill (tracked with a .typing class, since
+     :focus matching can't be relied on inside every host). */
+  .console-pill.typing {
+    box-shadow:
+      0 0 0 1px var(--mode-accent),
+      0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 32%, transparent);
+  }
+
+  /* The pill's own ring is the focus signal: no inner outlines inside it,
+     so focusing the composer lights up the outer border only. */
+  .console-pill :focus-visible {
+    outline: none;
+  }
+
+  footer[data-busy="true"] .console-pill {
+    box-shadow:
+      0 0 0 1px color-mix(in oklch, var(--mode-accent) 65%, transparent),
+      0 0 1.5rem -0.125rem
+        color-mix(in oklch, var(--mode-accent) 38%, transparent);
+  }
+
+  .pill-input-row {
+    align-items: center;
+    padding: var(--spacing-tight);
+  }
+
+  .pill-icon-btn,
+  .pill-run-btn {
+    --size: 2rem;
+  }
+
+  .pill-run-btn {
+    --hover-fg: var(--mode-accent);
+
+    color: var(--mode-accent);
+  }
+
+  /* Kinetic console furniture (rpglitchen-inspired): the gear rolls on hover
+     and rests rotated while its drawer is open; the send icon thrusts.
+     Scoped through .pill-input-row (not IDs) for selector-id-pattern, and
+     specific enough to sit after the details svg rules above. */
+  .pill-input-row .pill-icon-btn svg {
+    transition: transform 300ms cubic-bezier(0.34, 1.3, 0.64, 1);
+  }
+
+  .pill-input-row .pill-icon-btn[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+
+  .pill-input-row .pill-icon-btn:hover:enabled svg {
+    transform: rotate(120deg);
+  }
+
+  @keyframes nudge-x {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+
+    50% {
+      transform: translateX(2px);
+    }
+  }
+
+  .pill-input-row .pill-run-btn:hover:enabled svg {
+    animation: nudge-x 0.45s ease-in-out infinite;
+  }
+
+  .attached-chips {
+    padding: var(--spacing-tight) var(--spacing-standard) 0;
+  }
+
+  .workspace-panel {
+    display: grid;
+    visibility: hidden;
+    grid-template-rows: 0fr;
+    padding-block: 0;
+    padding-inline: var(--spacing-standard);
+    opacity: 0;
+    transition:
+      grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
+      opacity var(--drawer-close-duration) var(--drawer-close-easing),
+      padding-block var(--drawer-close-duration) var(--drawer-close-easing),
+      visibility 0s linear var(--drawer-close-duration);
+  }
+
+  .mode-options-drawer {
+    display: grid;
+    visibility: hidden;
+    grid-template-rows: 0fr;
+    padding-block: 0;
+    padding-inline: var(--spacing-tight);
+    border-color: transparent;
+    opacity: 0;
+    transition:
+      grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
+      opacity var(--drawer-close-duration) var(--drawer-close-easing),
+      padding-block var(--drawer-close-duration) var(--drawer-close-easing),
+      border-color var(--drawer-close-duration) var(--drawer-close-easing),
+      visibility 0s linear var(--drawer-close-duration);
+  }
+
+  .workspace-panel.open,
+  .mode-options-drawer.open {
+    visibility: visible;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows var(--drawer-open-duration)
+        var(--motion-standard-easing),
+      opacity var(--drawer-open-duration) var(--motion-standard-easing),
+      padding-block var(--drawer-open-duration) var(--motion-standard-easing),
+      border-color var(--drawer-open-duration) var(--motion-standard-easing),
+      visibility 0s;
+  }
+
+  .workspace-panel.open {
+    padding-block: var(--spacing-standard);
+  }
+
+  .mode-options-drawer.open {
+    padding-block: var(--spacing-tight);
+  }
+
+  .drawer-unfold {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .drawer-scroll {
+    max-height: 52dvh;
+
+    /* Scrollable only once fully open: the open rule below delays the
+       hidden -> auto flip until the unfold finishes (same 0s + delay trick
+       as visibility), so no scrollbar flashes mid-animation. Closing flips
+       back instantly since this base rule carries no overflow transition. */
+    overflow-y: hidden;
+  }
+
+  .workspace-panel.open .drawer-scroll {
+    overflow-y: auto;
+    transition: overflow-y 0s linear var(--drawer-open-duration);
+
+    /* Without this, discrete properties snap instantly and the delay above
+       is ignored (visibility is the legacy exception). Chrome 117+. */
+    transition-behavior: allow-discrete;
+  }
+
+  .drawer-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-narrow);
+    align-items: center;
+  }
+
+  .workspace-panel h2 {
+    font-size: var(--type-body-font-size);
+  }
+
+  .sheet-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--spacing-tight);
+  }
+
+  .context-slot {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .slot-pair {
+    display: contents;
+  }
+
+  /* Custom combo popovers reuse .context-popover + .popover-item, so every
+     dropdown is the same component with the same menu. */
+
+  .dock-ctl {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    block-size: 1.875rem;
+    padding: 0 var(--spacing-tight);
+    font-size: var(--type-label-font-size);
+    line-height: 1;
+    transition:
+      background var(--t-fast),
+      color var(--t-fast),
+      transform var(--t-fast);
+  }
+
+  .context-trigger {
+    flex: 1;
+  }
+
+  .context-trigger,
+  .combo-btn {
+    gap: var(--spacing-narrow);
+    justify-content: space-between;
+  }
+
+  .context-trigger::after,
+  .combo-btn::after {
+    flex-shrink: 0;
+    font-size: var(--type-label-font-size);
+    color: var(--color-frozen);
+    content: "▾" / "";
+  }
+
+  .context-clear {
+    --size: 1.875rem;
+
+    border-radius: var(--rounded-sharp);
+  }
+
+  .inline-toggle {
+    justify-content: center;
+    font-weight: 600;
+    color: var(--color-frozen);
+  }
+
+  /* NOTE: split-sizing lives here (not with .drawer-grid above) so the
+     lower-specificity base rules precede these — stylelint
+     no-descending-specificity. The context slot grows with its label
+     (Selection, Tab Group, @Tab) while combos/toggles stay uniform. */
+  .drawer-grid .combo-btn,
+  .drawer-grid .inline-toggle {
+    flex: 0 1 var(--drawer-control-width);
+    min-width: 0;
+  }
+
+  .drawer-grid > .context-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-right: auto;
+  }
+
+  /* Narrow panel: stack the control rows instead of squeezing them.
+     body is already container-type: inline-size, so this tracks the panel
+     width. Below ~28rem the context trigger takes its own line, the chat
+     meter its own line, and the toggles share a line equally. */
+  @container (max-width: 28rem) {
+    .drawer-grid > .context-slot {
+      flex: 1 1 100%;
+      margin-right: 0;
+    }
+
+    .slot-pair > .ctx-meter {
+      flex: 1 1 100%;
+    }
+
+    .slot-pair > .inline-toggle {
+      flex: 1 1 0;
+    }
+  }
+
+  /* Borderless surfaces (panel/input backgrounds only): empty-state cards,
+     drawer dropdowns/toggles, and user bubbles. */
+  .empty-state .ui-panel,
+  .drawer-grid .dock-ctl,
+  .msg.user {
+    border: 0;
+  }
+
+  /* Base meter (overridden inside .drawer-grid below): flex row with label
+     beside the bar. Placed here so the lower-specificity base precedes the
+     higher-specificity drawer override — stylelint no-descending-specificity. */
+  .ctx-meter {
+    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+
+    small {
+      white-space: nowrap;
+    }
+  }
+
+  /* Inline context meter (chat row only): stacked and centered — the label
+     sits centered over a full-slot bar, the only layout where a ~100px
+     middle slot fits everything without truncating or stubbing the bar. */
+  .drawer-grid .ctx-meter {
+    flex-direction: column;
+    gap: var(--spacing-tight);
+    align-items: center;
+    justify-content: center;
+  }
+
+  .drawer-grid .ctx-meter meter {
+    flex: none;
+    inline-size: 100%;
+    max-width: none;
+  }
+
+  .context-popover {
+    gap: var(--spacing-narrow);
+    min-width: 12.5rem;
+    box-shadow: 0 0.75rem 2rem
+      color-mix(in oklch, var(--color-chalk) 75%, transparent);
+  }
+
+  .context-popover .eyebrow {
+    padding: var(--spacing-tight);
+  }
+
+  /* NOTE: .mention-popover > div lives here (not in the mention section
+     below) so lower-specificity popover-child rules precede the
+     higher-specificity .context-popover > ul + ul — stylelint
+     no-descending-specificity. */
+  .mention-popover > div {
+    gap: var(--spacing-tight);
+    overflow-y: auto;
+  }
+
+  .context-popover > ul {
+    gap: var(--spacing-tight);
+  }
+
+  .context-popover > ul + ul {
+    padding-top: var(--spacing-tight);
+    border-top: var(--border-subtle);
+  }
+
+  /* NOTE: these divider rules live here (not in the workspace section above)
+     so the lower-specificity popover-child rules precede them — stylelint
+     no-descending-specificity. Still scoped to .workspace-panel so the
+     mode-options drawer children never pick up the divider. */
+  .workspace-panel .drawer-unfold > div {
+    padding-top: var(--spacing-tight);
+    border-top: var(--border-subtle);
+  }
+
+  .workspace-panel .drawer-unfold > .bar {
+    justify-content: flex-end;
+  }
+
+  .context-popover:not(:popover-open) {
+    display: none;
+  }
+
+  @supports (position-area: block-start) {
+    .context-popover {
+      inset: auto;
+      margin: 0 0 var(--spacing-tight);
+      position-area: block-start span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline;
+    }
+  }
+}
+
+@layer dock {
+  /* ---------- Bottom Bar & @Mention Popover ---------- */
+
+  .bottom-bar {
+    gap: 0;
+    background: color-mix(in oklch, var(--color-chalk) 90%, transparent);
+  }
+
+  .mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .mode-tab {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-tight);
+    align-items: center;
+    justify-content: center;
+    block-size: 2.25rem;
+    padding: 0;
+    font-family: var(--type-body-font-family);
+    font-size: var(--type-label-font-size);
+    font-weight: 500;
+    color: var(--color-frozen);
+    text-transform: none;
+    letter-spacing: 0;
+    background: transparent;
+    border-radius: 0;
+    transition: color var(--t-fast);
+  }
+
+  .mode-tab::after {
+    width: 4px;
+    height: 4px;
+    content: "";
+    background: color-mix(in oklch, var(--color-gunmetal) 80%, transparent);
+    border-radius: var(--rounded-pill);
+    transition:
+      background var(--t-fast),
+      box-shadow var(--t-fast),
+      width var(--t-fast);
+  }
+
+  .mode-tab[aria-selected="true"] {
+    font-weight: 600;
+    color: var(--mode-accent);
+  }
+
+  .mode-tab[aria-selected="true"]::after {
+    background: var(--mode-accent);
+    box-shadow: 0 0 6px var(--mode-accent);
+  }
+
+  footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
+    width: 14px;
+  }
+
+  .mention-popover {
+    position: fixed;
+    inset: auto;
+    left: var(--mention-x, auto);
+    width: var(--mention-w, auto);
+    max-height: 14rem;
+    margin: 0 0 var(--spacing-tight);
+
+    /* Vertical placement only: the block axis tracks the pill, while the
+       inline row is pinned from JS via --mention-x/--mention-w (pill rect)
+       — immune to anchor quirks. */
+    position-area: block-start;
+    position-anchor: --console-pill;
+  }
+
+  .mention-popover:not(:popover-open) {
+    display: none;
+  }
+
+  .mention-item[aria-selected="true"] {
+    background: color-mix(in oklch, var(--color-blue) 16%, transparent);
+  }
+}
+
+@layer controls {
+  /* ---------- 3. Buttons & Lightbox ---------- */
+
+  .btn-icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    inline-size: var(--size, 1.75rem);
+    block-size: var(--size, 1.75rem);
+    padding: 0;
+    color: var(--color-frozen);
+    background: transparent;
+  }
+
+  .lightbox-img {
+    align-self: center;
+    max-width: 100%;
+    max-height: 64dvh;
+    object-fit: contain;
+    border-radius: var(--rounded-sharp);
+  }
+
+  button:hover:enabled {
+    color: var(--hover-fg, var(--color-frisk));
+    filter: brightness(1.25);
+  }
+}
+
+@layer motion {
+  @keyframes fadeSlide {
+    0% {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-fast-duration: 0.01ms;
+      --motion-standard-duration: 0.01ms;
+    }
+
+    *,
+    ::after,
+    ::before {
+      transition-duration: 0.01ms;
+      animation-duration: 0.01ms;
+    }
+  }
+}
+
+/* Platform guards (UNLAYERED — keep above [hidden], outside any @layer).
+   The host page injects unlayered normalize.css, and unlayered author CSS
+   beats every layered rule regardless of specificity or order — so each
+   layered rule below that collides with it silently lost: the closed
+   workspace <section> fell back to display:block (the 0fr collapse never
+   applied, leaving a ~270px invisible ghost = half the panel), main/header
+   lost their flex rows, h1/small fell back to UA sizes, and buttons lost
+   their label casing. These minimal restorations are later + equal-or-higher
+   specificity, so they beat normalize; everything else stays in layers.
+   Keep this list to normalize collisions only, values in sync with the
+   elements layer above. NOTE: ordered low-to-high specificity (stylelint
+   no-descending-specificity). */
+b,
+strong {
+  font-weight: 600;
+}
+
+small {
+  font-size: var(--type-mono-font-size);
+}
+
+h1 {
   margin: 0;
   font-family: var(--type-heading-font-family);
   font-size: var(--type-heading-font-size);
@@ -101,1079 +1242,38 @@ h6 {
   line-height: var(--type-heading-line-height);
 }
 
-b,
-strong {
-  font-weight: 600;
-  color: var(--color-frisk);
-}
-
-button,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  background: none;
-  border: 0;
-}
-
-textarea {
-  cursor: text;
-}
-
-:disabled {
-  cursor: not-allowed;
-  filter: brightness(0.65) grayscale(0.45);
-}
-
-/* NOTE: list-item sizing lives here (not with the layout primitives
-   below) so these button-targeting rules precede button:active:enabled —
-   stylelint no-descending-specificity. */
-ul.stack > li,
-ul.sheet-actions-grid > li {
+main.stack {
   display: flex;
-  min-width: 0;
 }
 
-ul.stack > li > button,
-ul.sheet-actions-grid > li > button {
-  flex: 1;
-  min-width: 0;
-}
-
-button:active:enabled {
-  filter: brightness(0.85);
-  transform: scale(0.94);
-}
-
-/* Focus follows the active tab: --mode-accent resolves per footer data-mode
-   and falls back to blue anywhere outside the console. */
-:focus-visible {
-  outline: 2px solid var(--mode-accent, var(--color-blue));
-  outline-offset: 2px;
-}
-
-.skip-link {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.skip-link:focus {
-  position: fixed;
-  top: var(--spacing-tight);
-  left: var(--spacing-tight);
-  z-index: 100;
-  inline-size: auto;
-  block-size: auto;
-  padding: var(--spacing-tight);
-  color: var(--color-chalk);
-  background: var(--color-blue);
-  border-radius: var(--rounded-sharp);
-  clip-path: none;
-}
-
-svg {
-  flex-shrink: 0;
-  width: 1em;
-  height: 1em;
-}
-
-/* ---------- Global HTML Elements ---------- */
-
-p {
-  margin: 0;
-}
-
-p + p {
-  margin-top: var(--spacing-tight);
-}
-
-ul,
-ol {
-  padding-left: var(--spacing-standard);
-  margin: var(--spacing-tight) 0;
-}
-
-blockquote {
-  padding-left: var(--spacing-standard);
-  margin: var(--spacing-tight) 0;
-  color: var(--color-frozen);
-  box-shadow: inset 2px 0 0 var(--color-gunmetal);
-}
-
-small {
-  font-family: var(--type-mono-font-family);
-  font-size: var(--type-mono-font-size);
-  font-feature-settings: var(--type-mono-font-feature-settings);
-  color: var(--color-frozen);
-}
-
-code,
-kbd {
-  padding: var(--spacing-narrow) var(--spacing-narrow);
-  font-family: var(--type-mono-font-family);
-  font-size: 0.8em;
-  color: var(--color-frisk);
-  background: color-mix(
-    in oklch,
-    var(--color-chalk) 70%,
-    var(--color-frisk) 8%
-  );
-  border-radius: var(--rounded-sharp);
-}
-
-pre {
-  padding: var(--spacing-tight);
-  overflow-x: auto;
-  font-family: var(--type-mono-font-family);
-  background: color-mix(in oklch, var(--color-chalk) 80%, transparent);
-  border-radius: var(--rounded-sharp);
-}
-
-pre code {
-  padding: 0;
-  background: none;
-}
-
-details pre {
-  margin: var(--spacing-narrow) 0 0;
-  font-size: var(--type-mono-font-size);
-}
-
-details.is-ok svg {
-  color: var(--color-teal);
-}
-
-details.is-err svg {
-  color: var(--color-red);
-}
-
-details:not(.is-ok, .is-err, .is-empty) svg {
-  animation: spin 1s linear infinite;
-}
-
-summary {
+header.bar {
   display: flex;
-  gap: var(--spacing-tight);
-  align-items: center;
-  font-family: var(--type-mono-font-family);
-  font-size: var(--type-mono-font-size);
-  color: var(--color-frozen);
-  cursor: pointer;
-  list-style: none;
 }
 
-details > summary::before {
-  color: var(--color-frozen);
-  content: "▸";
+section.workspace-panel {
+  display: grid;
 }
 
-details[open] > summary::before {
-  content: "▾";
-}
-
-output {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--type-mono-font-family);
-  font-feature-settings: var(--type-mono-font-feature-settings);
-  color: var(--color-frisk);
-}
-
-textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 2rem;
-  max-height: 8rem;
-  padding: var(--spacing-tight) 0;
-  field-sizing: content;
-  resize: none;
-  outline: none;
-  background: transparent;
-  border: 0;
-}
-
-::placeholder {
-  color: var(--color-frozen);
-}
-
-/* Native <select> faces are unused: the options-row dropdowns are custom
-   combos (button + popover, same component as the context trigger). */
-
-meter {
-  flex: 1;
-  max-width: 5rem;
-  block-size: 4px;
-  padding: 0;
-  overflow: hidden;
-  appearance: none;
-  background: color-mix(in oklch, var(--color-gunmetal) 55%, transparent);
-  border-radius: var(--rounded-pill);
-}
-
-::-webkit-meter-bar {
-  background: transparent;
-}
-
-::-webkit-meter-optimum-value {
-  background: var(--color-blue);
-}
-
-::-webkit-meter-suboptimum-value {
-  background: var(--color-yellow);
-}
-
-::-webkit-meter-even-less-good-value {
-  background: var(--color-red);
-}
-
-dialog {
-  gap: var(--spacing-standard);
-  inline-size: calc(100% - var(--spacing-standard));
-  max-width: 34rem;
-  max-height: 90dvh;
-  padding: var(--spacing-standard);
-  margin: auto;
-  box-shadow: 0 1rem 2.5rem
-    color-mix(in oklch, var(--color-chalk) 80%, transparent);
-}
-
-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog:not(:open) {
-  display: none;
-}
-
-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: color-mix(in oklch, var(--color-chalk) 65%, transparent);
-  backdrop-filter: blur(4px);
-}
-
-main {
-  flex: 1;
-  gap: var(--spacing-standard);
-  padding: var(--spacing-standard);
-  overflow-y: auto;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-}
-
-/* ---------- Reusable Layout & Text Primitives ---------- */
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-tight);
-}
-
-.bar {
-  display: flex;
-  gap: var(--spacing-tight);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.cluster {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-tight);
-  align-items: center;
-}
-
-.stack:empty,
-.cluster:empty {
-  display: none;
-}
-
-ul.stack,
-ul.cluster,
-ul.sheet-actions-grid {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.eyebrow {
-  font-family: var(--type-label-font-family);
-  font-size: var(--type-label-font-size);
-  font-weight: var(--type-label-font-weight);
-  color: var(--color-frozen);
+button.ui-button:not(.mode-tab) {
   text-transform: var(--type-label-text-transform);
-  letter-spacing: var(--type-label-letter-spacing);
 }
 
-.ui-panel,
-.ui-input {
-  border: var(--border-subtle);
-  transition:
-    background var(--t-fast),
-    color var(--t-fast),
-    filter var(--t-fast),
-    transform var(--t-fast);
-}
-
-.ui-button,
-.ui-badge {
-  display: inline-flex;
-  gap: var(--spacing-tight);
-  align-items: center;
-  justify-content: center;
-  transition:
-    background var(--t-fast),
-    color var(--t-fast),
-    filter var(--t-fast),
-    transform var(--t-fast);
-}
-
-.popover-item,
-.mention-item {
-  padding: var(--spacing-tight);
-  background: transparent;
-  border: 0;
-}
-
-.is-gemma {
-  --tint: var(--color-blue);
-}
-
-.is-zero {
-  --tint: var(--color-teal);
-}
-
-.is-write {
-  --tint: var(--color-purple);
-}
-
-.is-rewrite {
-  --tint: var(--color-pink);
-}
-
-.is-warn {
-  --tint: var(--color-yellow);
-}
-
-.is-danger {
-  --tint: var(--color-red);
-}
-
-.is-gemma,
-.is-zero,
-.is-write,
-.is-rewrite,
-.is-warn,
-.is-danger,
-.is-mode,
-.popover-item[aria-pressed="true"],
-.inline-toggle[aria-pressed="true"] {
-  color: var(--tint, var(--mode-accent));
-  background: color-mix(
-    in oklch,
-    var(--tint, var(--mode-accent)) 15%,
-    transparent
-  );
-}
-
-/* ---------- 1. Chat Feed & Markdown ---------- */
-
-.empty-state {
-  gap: var(--spacing-standard);
-  padding: var(--spacing-tight) 0;
-}
-
-.empty-mark {
-  --size: 2.25rem;
-
-  border-radius: var(--rounded-sharp);
-}
-
-.empty-state button .stack,
-.mention-item {
-  gap: var(--spacing-tight);
-  min-width: 0;
-}
-
-.copy-btn {
-  padding: var(--spacing-narrow) var(--spacing-tight);
-}
-
-.copy-btn,
-.capture-dismiss-btn {
-  opacity: 0;
-  transition: opacity var(--t-fast);
-}
-
-.msg {
-  max-width: 100%;
-  padding: var(--spacing-tight) var(--spacing-standard);
-  overflow-wrap: anywhere;
-  box-shadow: inset 2px 0 0 var(--tint, var(--color-frozen));
-  animation: fadeSlide var(--t-fast);
-}
-
-.msg h1,
-.msg h2,
-.msg h3,
-.msg h4 {
-  margin: var(--spacing-tight) 0;
-  line-height: 1.35;
-}
-
-.msg .msg-body pre {
-  position: relative;
-  padding: var(--spacing-standard);
-  margin: var(--spacing-tight) 0;
-  font-size: var(--type-mono-font-size);
-  line-height: 1.45;
-  background: color-mix(in oklch, var(--color-chalk) 88%, transparent);
-}
-
-.msg.user {
-  align-self: flex-end;
-  max-width: 88%;
-  background: color-mix(
-    in oklch,
-    var(--color-gunmetal) 55%,
-    var(--color-chalk)
-  );
-}
-
-.msg.notice {
-  --tint: var(--color-yellow);
-}
-
-.msg.error {
-  --tint: var(--color-red);
-}
-
-.msg-status {
-  font-size: var(--type-mono-font-size);
-  color: var(--color-frisk);
-}
-
-.stream-cursor {
-  color: var(--color-blue);
-  animation: blink 0.9s steps(2) infinite;
-}
-
-.msg-preview {
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 0;
-  cursor: pointer;
-  border-radius: var(--rounded-sharp);
-}
-
-.msg-preview img {
-  display: block;
-  max-width: 100%;
-  max-height: 12rem;
-  border-radius: inherit;
-}
-
-/* Text-grade hover rides the button system: brighten, never repaint. */
-a,
-summary,
-.msg-preview {
-  transition: filter var(--t-fast);
-}
-
-a:hover,
-summary:hover,
-.msg-preview:hover {
-  filter: brightness(1.25);
-}
-
-/* ---------- 2. Console Dock, Thumbnails & Drawers ---------- */
-
-footer {
-  --mode-accent: var(--color-blue);
-
-  position: relative;
-  z-index: 30;
-  flex-shrink: 0;
-  padding-top: var(--spacing-tight);
-}
-
-footer[data-mode="summarize"] {
-  --mode-accent: var(--color-teal);
-}
-
-footer[data-mode="write"] {
-  --mode-accent: var(--color-purple);
-}
-
-footer[data-mode="rewrite"] {
-  --mode-accent: var(--color-pink);
-}
-
-.status-row {
-  padding: 0 var(--spacing-standard);
-}
-
-main:has(.msg) .empty-state,
-.status-row:has(> output:empty):has(> button[hidden]) {
-  display: none;
-}
-
-.capture-dismiss-btn {
-  --size: 1.25rem;
-
-  position: absolute;
-  top: -0.375rem;
-  right: -0.375rem;
-  background: var(--color-chalk);
-}
-
-.msg:hover .copy-btn,
-.msg:focus-within .copy-btn,
-.capture-dismiss-btn:focus-visible,
-.capture-tray:hover .capture-dismiss-btn {
-  opacity: 1;
-}
-
-.capture-tray {
-  position: relative;
-  align-self: flex-start;
-  margin: 0 var(--spacing-standard);
-}
-
-.capture-thumb-btn {
-  inline-size: 6.75rem;
-  padding: var(--spacing-tight);
-  overflow: hidden;
-  text-align: center;
-  transition: border-color var(--t-fast);
-}
-
-.capture-thumb-btn:hover {
-  border-color: var(--mode-accent);
-}
-
-.capture-thumb-btn img {
-  display: block;
-  width: 100%;
-  height: 3.75rem;
-  object-fit: cover;
-  border-radius: var(--rounded-sharp);
-}
-
-.console-pill,
-.mode-options-drawer {
-  inline-size: calc(100% - var(--spacing-standard));
-  margin: 0 auto;
-}
-
-.console-pill {
-  position: relative;
-  gap: 0;
-  padding: 0;
-  anchor-name: --console-pill;
-  border-radius: var(--rounded-soft);
-  box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--mode-accent) 35%, transparent),
-    0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 16%, transparent);
-  transition: box-shadow var(--motion-standard-duration)
-    var(--motion-standard-easing);
-}
-
-/* Control focus (gear, send, drawer buttons) lights the pill halfway. */
-.console-pill:focus-within {
-  box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--mode-accent) 75%, transparent),
-    0 0 1.125rem -0.25rem
-      color-mix(in oklch, var(--mode-accent) 28%, transparent);
-}
-
-/* Typing focus is the full light-up: the ring follows the input field,
-   not just any focus inside the pill (tracked with a .typing class, since
-   :focus matching can't be relied on inside every host). */
-.console-pill.typing {
-  box-shadow:
-    0 0 0 1px var(--mode-accent),
-    0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 32%, transparent);
-}
-
-/* The pill's own ring is the focus signal: no inner outlines inside it,
-   so focusing the composer lights up the outer border only. */
-.console-pill :focus-visible {
-  outline: none;
-}
-
-footer[data-busy="true"] .console-pill {
-  box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--mode-accent) 65%, transparent),
-    0 0 1.5rem -0.125rem
-      color-mix(in oklch, var(--mode-accent) 38%, transparent);
-}
-
-.pill-input-row {
-  align-items: center;
-  padding: var(--spacing-tight);
-}
-
-.pill-icon-btn,
-.pill-run-btn {
-  --size: 2rem;
-}
-
-.pill-run-btn {
-  --hover-fg: var(--mode-accent);
-
-  color: var(--mode-accent);
-}
-
-/* Kinetic console furniture (rpglitchen-inspired): the gear rolls on hover
-   and rests rotated while its drawer is open; the send icon thrusts.
-   Scoped through .pill-input-row (not IDs) for selector-id-pattern, and
-   specific enough to sit after the details svg rules above. */
-.pill-input-row .pill-icon-btn svg {
-  transition: transform 300ms cubic-bezier(0.34, 1.3, 0.64, 1);
-}
-
-.pill-input-row .pill-icon-btn[aria-expanded="true"] svg {
-  transform: rotate(90deg);
-}
-
-.pill-input-row .pill-icon-btn:hover:enabled svg {
-  transform: rotate(120deg);
-}
-
-@keyframes nudge-x {
-  0%,
-  100% {
-    transform: translateX(0);
+@layer overrides {
+  /* Closed-state guards live here too: cascade layers beat specificity,
+     so a dialog:not(:open) guard in an earlier layer would lose to the
+     later display rules (.stack, .ui-panel) on the same element. Both
+     this and [hidden] resolve to display:none, so order between them
+     is irrelevant — but keep [hidden] textually last (see below). */
+  dialog:not(:open) {
+    display: none;
   }
 
-  50% {
-    transform: translateX(2px);
+  /* [hidden] stays the final rule (no !important): at equal specificity the
+     later rule wins, so this beats every display rule above
+     (.mode-options-drawer, .slot-pair, .btn-icon, ...). The only
+     higher-specificity display rules in this file also set display: none, so
+     dropping !important changes nothing. Do not add display rules below this. */
+  [hidden] {
+    display: none;
   }
-}
-
-.pill-input-row .pill-run-btn:hover:enabled svg {
-  animation: nudge-x 0.45s ease-in-out infinite;
-}
-
-.attached-chips {
-  padding: var(--spacing-tight) var(--spacing-standard) 0;
-}
-
-.workspace-panel {
-  display: grid;
-  visibility: hidden;
-  grid-template-rows: 0fr;
-  padding-block: 0;
-  padding-inline: var(--spacing-standard);
-  opacity: 0;
-  transition:
-    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
-    opacity var(--drawer-close-duration) var(--drawer-close-easing),
-    padding-block var(--drawer-close-duration) var(--drawer-close-easing),
-    visibility 0s linear var(--drawer-close-duration);
-}
-
-.mode-options-drawer {
-  display: grid;
-  visibility: hidden;
-  grid-template-rows: 0fr;
-  padding-block: 0;
-  padding-inline: var(--spacing-tight);
-  border-color: transparent;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
-    opacity var(--drawer-close-duration) var(--drawer-close-easing),
-    padding-block var(--drawer-close-duration) var(--drawer-close-easing),
-    border-color var(--drawer-close-duration) var(--drawer-close-easing),
-    visibility 0s linear var(--drawer-close-duration);
-}
-
-.workspace-panel.open,
-.mode-options-drawer.open {
-  visibility: visible;
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--drawer-open-duration) var(--motion-standard-easing),
-    opacity var(--drawer-open-duration) var(--motion-standard-easing),
-    padding-block var(--drawer-open-duration) var(--motion-standard-easing),
-    border-color var(--drawer-open-duration) var(--motion-standard-easing),
-    visibility 0s;
-}
-
-.workspace-panel.open {
-  padding-block: var(--spacing-standard);
-}
-
-.mode-options-drawer.open {
-  padding-block: var(--spacing-tight);
-}
-
-.drawer-unfold {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.drawer-scroll {
-  max-height: 52dvh;
-
-  /* Scrollable only once fully open: the open rule below delays the
-     hidden -> auto flip until the unfold finishes (same 0s + delay trick
-     as visibility), so no scrollbar flashes mid-animation. Closing flips
-     back instantly since this base rule carries no overflow transition. */
-  overflow-y: hidden;
-}
-
-.workspace-panel.open .drawer-scroll {
-  overflow-y: auto;
-  transition: overflow-y 0s linear var(--drawer-open-duration);
-
-  /* Without this, discrete properties snap instantly and the delay above
-     is ignored (visibility is the legacy exception). Chrome 117+. */
-  transition-behavior: allow-discrete;
-}
-
-.drawer-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-narrow);
-  align-items: center;
-}
-
-.workspace-panel h2 {
-  font-size: var(--type-body-font-size);
-}
-
-.sheet-actions-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-tight);
-}
-
-.context-slot {
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.slot-pair {
-  display: contents;
-}
-
-/* Custom combo popovers reuse .context-popover + .popover-item, so every
-   dropdown is the same component with the same menu. */
-
-.dock-ctl {
-  display: inline-flex;
-  align-items: center;
-  min-inline-size: 0;
-  block-size: 1.875rem;
-  padding: 0 var(--spacing-tight);
-  font-size: var(--type-label-font-size);
-  line-height: 1;
-  transition:
-    background var(--t-fast),
-    color var(--t-fast),
-    transform var(--t-fast);
-}
-
-.context-trigger {
-  flex: 1;
-}
-
-.context-trigger,
-.combo-btn {
-  gap: var(--spacing-narrow);
-  justify-content: space-between;
-}
-
-.context-trigger::after,
-.combo-btn::after {
-  flex-shrink: 0;
-  font-size: var(--type-label-font-size);
-  color: var(--color-frozen);
-  content: "▾";
-}
-
-.context-clear {
-  --size: 1.875rem;
-
-  border-radius: var(--rounded-sharp);
-}
-
-.inline-toggle {
-  justify-content: center;
-  font-weight: 600;
-  color: var(--color-frozen);
-}
-
-/* NOTE: split-sizing lives here (not with .drawer-grid above) so the
-   lower-specificity base rules precede these — stylelint
-   no-descending-specificity. The context slot grows with its label
-   (Selection, Tab Group, @Tab) while combos/toggles stay uniform. */
-.drawer-grid .combo-btn,
-.drawer-grid .inline-toggle {
-  flex: 0 1 var(--drawer-control-width);
-  min-width: 0;
-}
-
-.drawer-grid > .context-slot {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-right: auto;
-}
-
-/* Borderless surfaces (panel/input backgrounds only): empty-state cards,
-   drawer dropdowns/toggles, and user bubbles. */
-.empty-state .ui-panel,
-.drawer-grid .dock-ctl,
-.msg.user {
-  border: 0;
-}
-
-/* Base meter (overridden inside .drawer-grid below): flex row with label
-   beside the bar. Placed here so the lower-specificity base precedes the
-   higher-specificity drawer override — stylelint no-descending-specificity. */
-.ctx-meter {
-  flex: 1;
-  flex-wrap: nowrap;
-  min-width: 0;
-
-  small {
-    white-space: nowrap;
-  }
-}
-
-/* Inline context meter (chat row only): stacked and centered — the label
-   sits centered over a full-slot bar, the only layout where a ~100px
-   middle slot fits everything without truncating or stubbing the bar. */
-.drawer-grid .ctx-meter {
-  flex-direction: column;
-  gap: var(--spacing-tight);
-  align-items: center;
-  justify-content: center;
-}
-
-.drawer-grid .ctx-meter meter {
-  flex: none;
-  inline-size: 100%;
-  max-width: none;
-}
-
-.context-popover {
-  gap: var(--spacing-narrow);
-  min-width: 12.5rem;
-  box-shadow: 0 0.75rem 2rem
-    color-mix(in oklch, var(--color-chalk) 75%, transparent);
-}
-
-.context-popover .eyebrow {
-  padding: var(--spacing-tight);
-}
-
-/* NOTE: .mention-popover > div lives here (not in the mention section
-   below) so lower-specificity popover-child rules precede the
-   higher-specificity .context-popover > ul + ul — stylelint
-   no-descending-specificity. */
-.mention-popover > div {
-  gap: var(--spacing-tight);
-  overflow-y: auto;
-}
-
-.context-popover > ul {
-  gap: var(--spacing-tight);
-}
-
-.context-popover > ul + ul {
-  padding-top: var(--spacing-tight);
-  border-top: var(--border-subtle);
-}
-
-/* NOTE: these divider rules live here (not in the workspace section above)
-   so the lower-specificity popover-child rules precede them — stylelint
-   no-descending-specificity. Still scoped to .workspace-panel so the
-   mode-options drawer children never pick up the divider. */
-.workspace-panel .drawer-unfold > div {
-  padding-top: var(--spacing-tight);
-  border-top: var(--border-subtle);
-}
-
-.workspace-panel .drawer-unfold > .bar {
-  justify-content: flex-end;
-}
-
-.context-popover:not(:popover-open) {
-  display: none;
-}
-
-@supports (position-area: block-start) {
-  .context-popover {
-    inset: auto;
-    margin: 0 0 var(--spacing-tight);
-    position-area: block-start span-inline-end;
-    position-try-fallbacks: flip-block, flip-inline;
-  }
-}
-
-/* ---------- Bottom Bar & @Mention Popover ---------- */
-
-.bottom-bar {
-  gap: 0;
-  background: color-mix(in oklch, var(--color-chalk) 90%, transparent);
-}
-
-.mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-}
-
-.mode-tab {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-tight);
-  align-items: center;
-  justify-content: center;
-  block-size: 2.25rem;
-  padding: 0;
-  font-family: var(--type-body-font-family);
-  font-size: var(--type-label-font-size);
-  font-weight: 500;
-  color: var(--color-frozen);
-  text-transform: none;
-  letter-spacing: 0;
-  background: transparent;
-  border-radius: 0;
-  transition: color var(--t-fast);
-}
-
-.mode-tab::after {
-  width: 4px;
-  height: 4px;
-  content: "";
-  background: color-mix(in oklch, var(--color-gunmetal) 80%, transparent);
-  border-radius: var(--rounded-pill);
-  transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast),
-    width var(--t-fast);
-}
-
-.mode-tab[aria-selected="true"] {
-  font-weight: 600;
-  color: var(--mode-accent);
-}
-
-.mode-tab[aria-selected="true"]::after {
-  background: var(--mode-accent);
-  box-shadow: 0 0 6px var(--mode-accent);
-}
-
-footer:has(.mode-options-drawer.open) .mode-tab[aria-selected="true"]::after {
-  width: 14px;
-}
-
-.mention-popover {
-  position: fixed;
-  inset: auto;
-  width: auto;
-  max-height: 14rem;
-  margin: 0 0 var(--spacing-tight);
-
-  /* Vertical placement only: the block axis tracks the pill, while the
-     inline row is pinned from JS (pill rect) — immune to anchor quirks. */
-  position-area: block-start;
-  position-anchor: --console-pill;
-}
-
-.mention-popover:not(:popover-open) {
-  display: none;
-}
-
-.mention-item.is-selected {
-  background: color-mix(in oklch, var(--color-blue) 16%, transparent);
-}
-
-/* ---------- 3. Buttons & Lightbox ---------- */
-
-.btn-icon {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  inline-size: var(--size, 1.75rem);
-  block-size: var(--size, 1.75rem);
-  padding: 0;
-  color: var(--color-frozen);
-  background: transparent;
-}
-
-.lightbox-img {
-  align-self: center;
-  max-width: 100%;
-  max-height: 64dvh;
-  object-fit: contain;
-  border-radius: var(--rounded-sharp);
-}
-
-button:hover:enabled {
-  color: var(--hover-fg, var(--color-frisk));
-  filter: brightness(1.25);
-}
-
-@keyframes fadeSlide {
-  0% {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --motion-fast-duration: 0.01ms;
-    --motion-standard-duration: 0.01ms;
-  }
-
-  *,
-  ::after,
-  ::before {
-    transition-duration: 0.01ms;
-    animation-duration: 0.01ms;
-  }
-}
-
-/* [hidden] stays the final rule (no !important): at equal specificity the
-   later rule wins, so this beats every display rule above
-   (.mode-options-drawer, .slot-pair, .btn-icon, ...). The only
-   higher-specificity display rules in this file also set display: none, so
-   dropping !important changes nothing. Do not add display rules below this. */
-[hidden] {
-  display: none;
 }

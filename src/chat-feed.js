@@ -252,7 +252,11 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
         pre.tabIndex = 0;
         pre.setAttribute("role", "region");
         pre.setAttribute("aria-label", `${toolName} trace`);
-        pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
+        // Code content rides in a <code> element (html.md §2: never bare
+        // <pre> for code); the trace JSON is computer language, not prose.
+        const traceCode = document.createElement("code");
+        traceCode.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}`;
+        pre.append(traceCode);
         details.append(summary, pre);
         traceEl.appendChild(details);
         scrollFeedToBottom();
@@ -268,13 +272,13 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
               details.classList.add("is-err");
               setIcon("close");
               resultSpan.textContent = error || summaryText || "error";
-              pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nerror: ${error || summaryText}`;
+              traceCode.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nerror: ${error || summaryText}`;
               return;
             }
             details.classList.add(found ? "is-ok" : "is-empty");
             setIcon(found ? "check" : "circle");
             resultSpan.textContent = summaryText || "ok";
-            pre.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nresult: ${JSON.stringify({ ok, found, summary: summaryText, data }, null, 2)}`;
+            traceCode.textContent = `args: ${JSON.stringify(args ?? {}, null, 2)}\n\nresult: ${JSON.stringify({ ok, found, summary: summaryText, data }, null, 2)}`;
           },
         };
       },

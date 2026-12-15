@@ -79,6 +79,13 @@ export function createControlsDrawer({ llm, chat }) {
   }
 
   function closeSheet() {
+    // If focus was inside the drawer (keyboard on its Close button), hand
+    // it back to the gear instead of stranding it on <body>. Mouse users
+    // never notice; keyboard users keep their place. Never fires for
+    // above-click dismiss while typing — the composer isn't in the drawer.
+    if (controlsDrawer.contains(document.activeElement)) {
+      controlsToggleBtn?.focus({ preventScroll: true });
+    }
     setSheetOpen(false);
   }
 

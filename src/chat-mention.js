@@ -38,8 +38,10 @@ export function createMentionController({
     // this holds however the footer reflows (drawer, textarea growth).
     const pillRect = popoverEl.parentElement?.getBoundingClientRect();
     if (!pillRect) return;
-    popoverEl.style.left = `${pillRect.left}px`;
-    popoverEl.style.width = `${pillRect.width}px`;
+    // State via custom properties (css.md §9): geometry stays in the
+    // stylesheet (left/width read the vars), JS only supplies the numbers.
+    popoverEl.style.setProperty("--mention-x", `${pillRect.left}px`);
+    popoverEl.style.setProperty("--mention-w", `${pillRect.width}px`);
   }
 
   if (typeof ResizeObserver !== "undefined") {
@@ -74,7 +76,7 @@ export function createMentionController({
       btn.type = "button";
       btn.role = "option";
       const isSelected = idx === mentionState.selectedIndex;
-      btn.className = `ui-panel stack mention-item${isSelected ? " is-selected" : ""}`;
+      btn.className = "ui-panel stack mention-item";
       btn.setAttribute("aria-selected", String(isSelected));
       if (isSelected) activeEl = btn;
 
