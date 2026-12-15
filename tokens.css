@@ -53,7 +53,7 @@
   }
 
   .ui-panel {
-    padding: var(--spacing-tight);
+    padding: var(--spacing-standard);
     color: var(--color-frisk);
     background: var(--color-chalk);
     border-radius: var(--rounded-sharp);

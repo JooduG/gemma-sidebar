@@ -687,7 +687,7 @@
 
   .console-pill,
   .mode-options-drawer {
-    inline-size: calc(100% - var(--spacing-standard));
+    inline-size: calc(100% - calc(var(--spacing-standard) * 2));
     margin: 0 auto;
   }
 
@@ -864,7 +864,7 @@
   .drawer-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--spacing-narrow);
+    gap: var(--spacing-tight);
     align-items: center;
   }
 
@@ -1067,6 +1067,7 @@
 
   .bottom-bar {
     gap: 0;
+    padding: var(--spacing-tight);
     background: color-mix(in oklch, var(--color-chalk) 90%, transparent);
   }
 

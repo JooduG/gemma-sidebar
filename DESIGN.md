@@ -62,7 +62,7 @@ components:
     backgroundColor: "{colors.chalk}"
     textColor: "{colors.frisk}"
     rounded: "{rounded.sharp}"
-    padding: "{spacing.tight}"
+    padding: "{spacing.standard}"
   input:
     backgroundColor: "{colors.gunmetal}"
     textColor: "{colors.frisk}"
