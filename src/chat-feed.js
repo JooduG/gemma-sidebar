@@ -319,7 +319,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
   function postZeroTokenCard({
     badge,
     markdown,
-    meta = "0 chat tokens",
+    meta = "",
     sources = [],
     bridged = false,
   }) {

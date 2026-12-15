@@ -941,7 +941,7 @@ export async function planTabClusters({
   for (let i = 0; i < clustered.clusters.length; i++) {
     const cluster = clustered.clusters[i];
     onStatus?.(
-      `Naming group ${i + 1}/${clustered.clusters.length} via 0-token Summarizer…`,
+      `Naming group ${i + 1}/${clustered.clusters.length} with the local Summarizer…`,
     );
     const titlesText = cluster.tabs
       .map((t) => `- ${t.title} (${t.url})`)

@@ -668,7 +668,7 @@ footer[data-busy="true"] .console-pill {
 }
 
 .pill-input-row {
-  align-items: flex-end;
+  align-items: center;
   padding: var(--spacing-tight) var(--spacing-tight);
 }
 

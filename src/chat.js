@@ -827,7 +827,7 @@ export function createChatController({
         onQuotaChange: (q) => onQuotaChange?.(q, llm.getSessionInfo()),
         onCompacted: (ev) =>
           postNotice(
-            `Auto-compacted earlier context (${formatTokenCount(ev.beforeUsage)} → ${formatTokenCount(ev.afterUsage)} tokens) using 0-token Summarizer.`,
+            `Auto-compacted earlier context (${formatTokenCount(ev.beforeUsage)} → ${formatTokenCount(ev.afterUsage)} tokens) with the local Summarizer.`,
             { badge: "Context Compacted" },
           ),
         onChunk: (fullText) => aiMsg.setMarkdown(fullText),
@@ -970,9 +970,9 @@ export function createChatController({
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: "Write · 0-tok",
-        text: "Drafting locally (0 chat tokens)…",
-        meta: `Writer · 0 chat tokens`,
+        badge: "Write",
+        text: "Drafting locally…",
+        meta: `Writer`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1067,9 +1067,9 @@ export function createChatController({
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${taskOpts.label} · 0-tok`,
+        badge: `${taskOpts.label}`,
         text: "Running local OCR…",
-        meta: `OCR → ${taskOpts.label} · 0 chat tokens`,
+        meta: `OCR → ${taskOpts.label}`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1084,7 +1084,7 @@ export function createChatController({
         aiMsg.setBridged(Boolean(res.bridgedFromSv));
         aiMsg.setMarkdown(res.text || "Empty result.");
         aiMsg.setMeta(
-          `OCR (${res.ocr?.blockCount || 0} blocks) → ${taskOpts.label} (${taskOpts.lenLabel}) · 0 chat tokens`,
+          `OCR (${res.ocr?.blockCount || 0} blocks) → ${taskOpts.label} (${taskOpts.lenLabel})`,
         );
       });
       return;
@@ -1117,9 +1117,9 @@ export function createChatController({
       const aiMsg = appendMessage({
         role: "ai",
         engine: "zero-token",
-        badge: `${taskOpts.label} · Map-Reduce · 0-tok`,
-        text: `Summarizing ${targetTabs.length} tabs locally (0 chat tokens)…`,
-        meta: `Map-Reduce (${targetTabs.length} tabs) · 0 chat tokens`,
+        badge: `${taskOpts.label} · Map-Reduce`,
+        text: `Summarizing ${targetTabs.length} tabs locally…`,
+        meta: `Map-Reduce (${targetTabs.length} tabs)`,
       });
 
       await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1186,7 +1186,7 @@ export function createChatController({
         } else {
           aiMsg.setBridged(anyBridged);
           aiMsg.setSources(sourceChips);
-          aiMsg.setMeta(`Map-Reduce (${sections.length} tabs) · 0 chat tokens`);
+          aiMsg.setMeta(`Map-Reduce (${sections.length} tabs)`);
         }
       });
       return;
@@ -1216,9 +1216,9 @@ export function createChatController({
     const aiMsg = appendMessage({
       role: "ai",
       engine: "zero-token",
-      badge: `${taskOpts.label} · 0-tok`,
-      text: "Running locally (0 chat tokens)…",
-      meta: `${taskOpts.label} · 0 chat tokens`,
+      badge: `${taskOpts.label}`,
+      text: "Running locally…",
+      meta: `${taskOpts.label}`,
     });
 
     await runZeroTokenLifecycle(aiMsg, retrySelf, async (signal) => {
@@ -1239,7 +1239,7 @@ export function createChatController({
       }
       if (src.sourceChips.length) aiMsg.setSources(src.sourceChips);
       aiMsg.setMeta(
-        `${taskOpts.label} (${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""} · 0 chat tokens`,
+        `${taskOpts.label} (${taskOpts.lenLabel})${res.trimmed ? " · trimmed" : ""}`,
       );
     });
   }
@@ -1331,6 +1331,11 @@ export function createChatController({
         scope = "view";
         modeOptionsOpen = true;
         updateComposerUI();
+        const hint = "Scope: Visible View — type your question.";
+        setStatus(hint);
+        setTimeout(() => {
+          if (statusStrip.textContent === hint) setStatus("");
+        }, 2500);
         composerInput.focus();
       } else if (action === "scan-tabs") {
         onRequestSyncTabs?.();

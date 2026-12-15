@@ -5,7 +5,6 @@ export const BRAND = Object.freeze({
   name: "Varde",
   subtitle: "On-Device Browser Cockpit",
   modelBadge: "Gemma 4",
-  zeroBadge: "0-tok",
   composerPlaceholder: "Ask Gemma 4… (@ to attach tab, Ctrl+V image)",
 });
 
