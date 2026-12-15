@@ -1329,14 +1329,9 @@ export function createChatController({
       } else if (action === "ask-view") {
         mode = "chat";
         scope = "view";
-        modeOptionsOpen = true;
         updateComposerUI();
-        const hint = "Scope: Visible View — type your question.";
-        setStatus(hint);
-        setTimeout(() => {
-          if (statusStrip.textContent === hint) setStatus("");
-        }, 2500);
-        composerInput.focus();
+        composerInput.value = "Describe what you see in this view.";
+        submitComposer();
       } else if (action === "scan-tabs") {
         onRequestSyncTabs?.();
       }
