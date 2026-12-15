@@ -48,7 +48,6 @@ spacing:
   standard: 1rem
 rounded:
   sharp: 0.5rem
-  standard: 1rem
   soft: 1.5rem
   pill: 9999px
 border:
@@ -81,7 +80,7 @@ components:
     backgroundColor: "{colors.gunmetal}"
     textColor: "{colors.frisk}"
     typography: "{typography.label}"
-    rounded: "{rounded.standard}"
+    rounded: "{rounded.sharp}"
     padding: "{spacing.tight}"
   badge:
     backgroundColor: "{colors.gunmetal}"

@@ -88,7 +88,7 @@
     text-transform: var(--type-label-text-transform);
     letter-spacing: var(--type-label-letter-spacing);
     background: var(--color-gunmetal);
-    border-radius: var(--rounded-standard);
+    border-radius: var(--rounded-sharp);
   }
 
   .ui-badge {
