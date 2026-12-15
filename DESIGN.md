@@ -52,6 +52,9 @@ rounded:
   pill: 9999px
 border:
   subtle: "1px solid color-mix(in oklch, {colors.gunmetal} 45%, transparent)"
+transition:
+  fast: "{motion.fast}"
+  standard: "{motion.standard}"
 motion:
   fast:
     duration: 150ms
@@ -77,7 +80,7 @@ components:
     backgroundColor: "{colors.gunmetal}"
     textColor: "{colors.frisk}"
     typography: "{typography.label}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.standard}"
     padding: "{spacing.tight}"
   badge:
     backgroundColor: "{colors.gunmetal}"

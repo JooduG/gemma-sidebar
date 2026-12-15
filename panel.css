@@ -36,15 +36,6 @@
   }
 }
 
-@layer tokens {
-  :root {
-    /* Motion.fast alias: the only hand-owned token. It sits in shorthand
-       position (transition: background <duration> <easing>) which the
-       DESIGN.md table can't express; everything else lives in tokens.css. */
-    --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
-  }
-}
-
 @layer elements {
   :where(body) {
     position: relative;
@@ -408,10 +399,10 @@
   .ui-input {
     border: var(--border-subtle);
     transition:
-      background var(--t-fast),
-      color var(--t-fast),
-      filter var(--t-fast),
-      transform var(--t-fast);
+      background var(--transition-fast),
+      color var(--transition-fast),
+      filter var(--transition-fast),
+      transform var(--transition-fast);
   }
 
   .ui-button,
@@ -421,10 +412,10 @@
     align-items: center;
     justify-content: center;
     transition:
-      background var(--t-fast),
-      color var(--t-fast),
-      filter var(--t-fast),
-      transform var(--t-fast);
+      background var(--transition-fast),
+      color var(--transition-fast),
+      filter var(--transition-fast),
+      transform var(--transition-fast);
   }
 
   .popover-item,
@@ -503,7 +494,7 @@
   .copy-btn,
   .capture-dismiss-btn {
     opacity: 0;
-    transition: opacity var(--t-fast);
+    transition: opacity var(--transition-fast);
   }
 
   .msg {
@@ -511,7 +502,7 @@
     padding: var(--spacing-tight) var(--spacing-standard);
     overflow-wrap: anywhere;
     box-shadow: inset 2px 0 0 var(--tint, var(--color-frozen));
-    animation: fadeSlide var(--t-fast);
+    animation: fadeSlide var(--transition-fast);
   }
 
   .msg h1,
@@ -578,7 +569,7 @@
   a,
   summary,
   .msg-preview {
-    transition: filter var(--t-fast);
+    transition: filter var(--transition-fast);
   }
 
   a:hover,
@@ -648,7 +639,7 @@
     padding: var(--spacing-tight);
     overflow: hidden;
     text-align: center;
-    transition: border-color var(--t-fast);
+    transition: border-color var(--transition-fast);
   }
 
   .capture-thumb-btn:hover {
@@ -678,8 +669,7 @@
     box-shadow:
       0 0 0 1px color-mix(in oklch, var(--mode-accent) 35%, transparent),
       0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 16%, transparent);
-    transition: box-shadow var(--motion-standard-duration)
-      var(--motion-standard-easing);
+    transition: box-shadow var(--transition-standard);
   }
 
   /* Control focus (gear, send, drawer buttons) lights the pill halfway. */
@@ -771,11 +761,9 @@
     padding-inline: var(--spacing-standard);
     opacity: 0;
     transition:
-      grid-template-rows var(--motion-standard-duration)
-        var(--motion-standard-easing),
-      opacity var(--motion-standard-duration) var(--motion-standard-easing),
-      padding-block var(--motion-standard-duration)
-        var(--motion-standard-easing),
+      grid-template-rows var(--transition-standard),
+      opacity var(--transition-standard),
+      padding-block var(--transition-standard),
       visibility 0s linear var(--motion-standard-duration);
   }
 
@@ -788,12 +776,10 @@
     border-color: transparent;
     opacity: 0;
     transition:
-      grid-template-rows var(--motion-standard-duration)
-        var(--motion-standard-easing),
-      opacity var(--motion-standard-duration) var(--motion-standard-easing),
-      padding-block var(--motion-standard-duration)
-        var(--motion-standard-easing),
-      border-color var(--motion-standard-duration) var(--motion-standard-easing),
+      grid-template-rows var(--transition-standard),
+      opacity var(--transition-standard),
+      padding-block var(--transition-standard),
+      border-color var(--transition-standard),
       visibility 0s linear var(--motion-standard-duration);
   }
 
@@ -881,9 +867,9 @@
     font-size: var(--type-label-font-size);
     line-height: 1;
     transition:
-      background var(--t-fast),
-      color var(--t-fast),
-      transform var(--t-fast);
+      background var(--transition-fast),
+      color var(--transition-fast),
+      transform var(--transition-fast);
   }
 
   .context-trigger {
@@ -1074,7 +1060,7 @@
     letter-spacing: 0;
     background: transparent;
     border-radius: 0;
-    transition: color var(--t-fast);
+    transition: color var(--transition-fast);
   }
 
   .mode-tab::after {
@@ -1084,9 +1070,9 @@
     background: color-mix(in oklch, var(--color-gunmetal) 80%, transparent);
     border-radius: var(--rounded-pill);
     transition:
-      background var(--t-fast),
-      box-shadow var(--t-fast),
-      width var(--t-fast);
+      background var(--transition-fast),
+      box-shadow var(--transition-fast),
+      width var(--transition-fast);
   }
 
   .mode-tab[aria-selected="true"] {

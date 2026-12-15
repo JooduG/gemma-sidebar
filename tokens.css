@@ -53,6 +53,9 @@
     --motion-slow-duration: 500ms;
     --border-subtle: 1px solid
       color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
+    --transition-fast: var(--motion-fast-duration) var(--motion-fast-easing);
+    --transition-standard: var(--motion-standard-duration)
+      var(--motion-standard-easing);
   }
 
   .ui-panel {
@@ -84,7 +87,7 @@
     text-transform: var(--type-label-text-transform);
     letter-spacing: var(--type-label-letter-spacing);
     background: var(--color-gunmetal);
-    border-radius: var(--rounded-pill);
+    border-radius: var(--rounded-standard);
   }
 
   .ui-badge {
