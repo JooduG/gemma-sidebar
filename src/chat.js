@@ -577,6 +577,7 @@ export function createChatController({
     allowActiveTab = true,
     allowTypedFallback = true,
     typedText = "",
+    onProgress = (m) => setStatus(m),
   }) {
     const attachedSnapshot = [...attachedTabs.values()];
     const sourceChips = [];
@@ -632,7 +633,7 @@ export function createChatController({
             tempAsset = await captureActiveTabAsset();
             const ctx = await extractCaptureContext(tempAsset, {
               maxChars: Math.min(8000, maxChars),
-              onStatus: (m) => setStatus(m),
+              onStatus: (m) => onProgress(m),
             });
             if (ctx.text) {
               domText = ctx.text;
@@ -720,7 +721,7 @@ export function createChatController({
         bitmap = await createImageBitmap(captureAsset.blob);
         const ctx = await extractCaptureContext(captureAsset, {
           maxChars: 5500,
-          onStatus: (m) => setStatus(m),
+          onStatus: (m) => aiMsg.setStatusLine(m),
         });
         const textPart = ctx.text
           ? `User request: ${cleanPrompt}\n\n${ctx.label} (use for exact wording of small text):\n"""\n${ctx.text}\n"""`
@@ -738,7 +739,7 @@ export function createChatController({
         const contextBlocks = [];
 
         if (attachedSnapshot.length) {
-          setStatus(
+          aiMsg.setStatusLine(
             `Pulling top chunks from ${attachedSnapshot.length} tab(s)…`,
           );
           const chunkResults = await getTabTopChunks({
@@ -755,7 +756,7 @@ export function createChatController({
               `Attached tab #${entry.tabId} "${entry.title}"${note}:\n${entry.chunks.map((c) => c.text).join("\n---\n")}`,
             );
           }
-          setStatus("");
+          aiMsg.setStatusLine("");
         } else if (hasActiveSelectionOverride()) {
           const sel = await getActiveSelectionText(4500);
           if (sel.text) {
@@ -775,6 +776,7 @@ export function createChatController({
             maxChars: 5000,
             allowActiveTab: true,
             allowTypedFallback: false,
+            onProgress: (m) => aiMsg.setStatusLine(m),
           });
           if (src.text) {
             contextBlocks.push(`Active view:\n"""\n${src.text}\n"""`);
@@ -823,7 +825,7 @@ export function createChatController({
         userSummaryText: cleanPrompt,
         needsImage: Boolean(bitmap),
         signal,
-        onStatus: (m) => setStatus(m),
+        onStatus: (m) => aiMsg.setStatusLine(m),
         onQuotaChange: (q) => onQuotaChange?.(q, llm.getSessionInfo()),
         onCompacted: (ev) =>
           postNotice(
@@ -896,6 +898,7 @@ export function createChatController({
       activeAbortController = null;
       setBusy(false);
       setStatus("");
+      aiMsg.setStatusLine("");
       onQuotaChange?.(llm.getQuota(), llm.getSessionInfo());
     }
   }
@@ -903,12 +906,14 @@ export function createChatController({
   // ---------- 2. Unified Zero-Token Task Runner (Summarize | Write | Rewrite) ----------
 
   function createTranslatorRetry(onReady) {
-    return async () => {
-      setStatus("Downloading local EN↔SV translator…");
+    return async (noticeMsg = null) => {
+      const show = (m) =>
+        noticeMsg ? noticeMsg.setStatusLine(m) : setStatus(m);
+      show("Downloading local EN↔SV translator…");
       const warm = await warmSwedishTranslators({
-        onStatus: (m) => setStatus(m),
+        onStatus: (m) => show(m),
       });
-      setStatus("");
+      show("");
       if (warm.ready) await onReady();
     };
   }
@@ -939,6 +944,7 @@ export function createChatController({
       activeAbortController = null;
       setBusy(false);
       setStatus("");
+      aiMsg.setStatusLine("");
     }
   }
 
@@ -980,7 +986,7 @@ export function createChatController({
         const sourceTabs = [];
 
         if (captureSnapshot?.blob) {
-          setStatus("Running local OCR on staged capture…");
+          aiMsg.setStatusLine("Running local OCR on staged capture…");
           const ocr = await extractTextFromBlob(captureSnapshot.blob, {
             maxChars: 3000,
           });
@@ -1008,6 +1014,7 @@ export function createChatController({
             allowActiveTab: scope === "tab",
             allowTypedFallback: false,
             typedText,
+            onProgress: (m) => aiMsg.setStatusLine(m),
           });
           if (src.text) {
             contextParts.push(`Reference:\n${src.text}`);
@@ -1022,7 +1029,7 @@ export function createChatController({
           tone,
           length,
           signal,
-          onStatus: (m) => setStatus(m),
+          onStatus: (m) => aiMsg.setStatusLine(m),
           onChunk: (partial) => aiMsg.setMarkdown(partial),
         });
         if (res.kind === "notice") return res;
@@ -1077,7 +1084,7 @@ export function createChatController({
           ...taskOpts,
           context: typedText,
           signal,
-          onStatus: (m) => setStatus(m),
+          onStatus: (m) => aiMsg.setStatusLine(m),
           onChunk: (partial) => aiMsg.setMarkdown(partial),
         });
         if (res.kind === "notice") return res;
@@ -1135,7 +1142,7 @@ export function createChatController({
           if (signal.aborted) break;
           const tab = readTabs[i];
           if (tab.missing || tab.restricted) continue;
-          setStatus(
+          aiMsg.setStatusLine(
             `Summarizing tab ${i + 1}/${readTabs.length}: ${truncate(tab.title, 30)}…`,
           );
 
@@ -1165,7 +1172,7 @@ export function createChatController({
             summaryType: taskOpts.summaryType,
             length: readTabs.length > 3 ? "short" : taskOpts.length,
             signal,
-            onStatus: (m) => setStatus(m),
+            onStatus: (m) => aiMsg.setStatusLine(m),
           });
           if (res.kind === "notice" && res.needsUserGesture) return res;
           if (res.bridgedFromSv) anyBridged = true;
@@ -1198,6 +1205,7 @@ export function createChatController({
       allowActiveTab: isSum || scope === "tab",
       allowTypedFallback: isSum || scope === "prompt",
       typedText,
+      onProgress: (m) => aiMsg.setStatusLine(m),
     });
 
     if (!src.text.trim()) {
@@ -1227,7 +1235,7 @@ export function createChatController({
         text: src.text,
         context: src.steeringContext,
         signal,
-        onStatus: (m) => setStatus(m),
+        onStatus: (m) => aiMsg.setStatusLine(m),
         onChunk: (partial) => aiMsg.setMarkdown(partial),
       });
       if (res.kind === "notice") return res;

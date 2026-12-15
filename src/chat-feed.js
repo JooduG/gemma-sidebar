@@ -97,6 +97,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
     msgEl.appendChild(actionRowEl);
 
     let rawText = text;
+    let statusLineEl = null;
     const footerEl = document.createElement("div");
     footerEl.className = "bar";
 
@@ -147,6 +148,8 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       setError(errText) {
         rawText = String(errText ?? "");
         msgEl.classList.add("error");
+        statusLineEl?.remove();
+        statusLineEl = null;
         if (badgeEl) {
           badgeEl.className = "eyebrow";
           badgeEl.textContent = "Error";
@@ -161,6 +164,21 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       },
       setMeta(nextMeta) {
         metaEl.textContent = nextMeta || "";
+      },
+      setStatusLine(text) {
+        const next = String(text ?? "");
+        if (!next) {
+          statusLineEl?.remove();
+          statusLineEl = null;
+        } else {
+          if (!statusLineEl) {
+            statusLineEl = document.createElement("div");
+            statusLineEl.className = "msg-status";
+            bodyEl.after(statusLineEl);
+          }
+          statusLineEl.textContent = next;
+        }
+        scrollFeedToBottom();
       },
       setSources(tabs = []) {
         sourcesEl.replaceChildren();
@@ -311,7 +329,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       showCopy: false,
     });
     if (typeof retryAction === "function") {
-      msg.addActionButton(retryLabel, () => retryAction());
+      msg.addActionButton(retryLabel, () => retryAction(msg));
     }
     return msg;
   }

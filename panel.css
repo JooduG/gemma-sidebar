@@ -518,6 +518,11 @@ main {
   --tint: var(--color-red);
 }
 
+.msg-status {
+  font-size: var(--type-mono-font-size);
+  color: var(--color-frisk);
+}
+
 .stream-cursor {
   color: var(--color-blue);
   animation: blink 0.9s steps(2) infinite;
@@ -631,9 +636,8 @@ main:has(.msg) .empty-state,
   padding: 0;
   border-radius: var(--rounded-soft);
   box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--mode-accent) 55%, transparent),
-    0 0 1.25rem -0.25rem
-      color-mix(in oklch, var(--mode-accent) 24%, transparent);
+    0 0 0 1px color-mix(in oklch, var(--mode-accent) 35%, transparent),
+    0 0 1rem -0.25rem color-mix(in oklch, var(--mode-accent) 16%, transparent);
   transition: box-shadow var(--t-std);
 }
 
