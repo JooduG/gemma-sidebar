@@ -50,6 +50,9 @@
     --motion-fast-easing: cubic-bezier(0.23, 1, 0.32, 1);
     --motion-standard-duration: 300ms;
     --motion-standard-easing: cubic-bezier(0.32, 0.72, 0, 1);
+    --motion-slow-duration: 500ms;
+    --border-subtle: 1px solid
+      color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
   }
 
   .ui-panel {

@@ -111,6 +111,23 @@ function generateCss(data) {
     if (props.timingFunction) lines.push(`  --motion-${name}-easing: ${props.timingFunction};`);
   }
 
+  // Any other frontmatter section becomes plain :root tokens
+  // (--<section>-<key>), so shared values like the subtle border live in
+  // DESIGN.md instead of hand-owned CSS. Ref bars ({colors.x}, {spacing.x},
+  // {motion.x}) resolve like everywhere else.
+  for (const [section, props] of Object.entries(data)) {
+    if (
+      ["version", "name", "description", "colors", "spacing", "rounded",
+        "typography", "motion", "components"].includes(section) ||
+      typeof props !== "object" ||
+      props === null
+    ) continue;
+    for (const [key, val] of Object.entries(props)) {
+      if (typeof val === "object" || val === "xxx") continue;
+      lines.push(`  --${section}-${key}: ${resolveRefs(val)};`);
+    }
+  }
+
   lines.push("}", "");
 
   for (const [name, props] of Object.entries(data.components ?? {})) {

@@ -38,33 +38,10 @@
 
 @layer tokens {
   :root {
-    --border-subtle: 1px solid
-      color-mix(in oklch, var(--color-gunmetal) 45%, transparent);
-
-    /* Single width token for the options-row controls: context trigger,
-       tone/length combos, and chat toggles all share it so the three
-       dropdowns (and buttons) stay uniform. */
-    --drawer-control-width: 6.5rem;
+    /* Motion.fast alias: the only hand-owned token. It sits in shorthand
+       position (transition: background <duration> <easing>) which the
+       DESIGN.md table can't express; everything else lives in tokens.css. */
     --t-fast: var(--motion-fast-duration) var(--motion-fast-easing);
-
-    /* Scrollbar thumb carries its own contrast: the track stays transparent,
-       so the thumb must read against the panel background (WCAG 1.4.11). */
-    --scrollbar-thumb: color-mix(
-      in oklch,
-      var(--color-frozen) 80%,
-      transparent
-    );
-    --scrollbar-track: transparent;
-
-    /* Drawer choreography: a slow unfurl on open, a quicker (but visible)
-       fold on close. Bare durations so the visibility delay can reuse them;
-       open rides the standard ease-out, close a soft ease-in-out so the fold
-       spreads across its whole (shorter) run instead of snapping shut.
-       Derived from --motion-standard-duration so reduced-motion still
-       collapses them. */
-    --drawer-open-duration: calc(var(--motion-standard-duration) * 1.6);
-    --drawer-close-duration: calc(var(--motion-standard-duration) * 0.85);
-    --drawer-close-easing: cubic-bezier(0.65, 0, 0.35, 1);
   }
 }
 
@@ -370,7 +347,8 @@
     gap: var(--spacing-standard);
     padding: var(--spacing-standard);
     overflow-y: auto;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-color: color-mix(in oklch, var(--color-frozen) 80%, transparent)
+      transparent;
     scrollbar-width: thin;
   }
 }
@@ -778,7 +756,7 @@
   }
 
   .pill-input-row .pill-run-btn:hover:enabled svg {
-    animation: nudge-x 0.45s ease-in-out infinite;
+    animation: nudge-x var(--motion-slow-duration) ease-in-out infinite;
   }
 
   .attached-chips {
@@ -793,10 +771,12 @@
     padding-inline: var(--spacing-standard);
     opacity: 0;
     transition:
-      grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
-      opacity var(--drawer-close-duration) var(--drawer-close-easing),
-      padding-block var(--drawer-close-duration) var(--drawer-close-easing),
-      visibility 0s linear var(--drawer-close-duration);
+      grid-template-rows var(--motion-standard-duration)
+        var(--motion-standard-easing),
+      opacity var(--motion-standard-duration) var(--motion-standard-easing),
+      padding-block var(--motion-standard-duration)
+        var(--motion-standard-easing),
+      visibility 0s linear var(--motion-standard-duration);
   }
 
   .mode-options-drawer {
@@ -808,11 +788,13 @@
     border-color: transparent;
     opacity: 0;
     transition:
-      grid-template-rows var(--drawer-close-duration) var(--drawer-close-easing),
-      opacity var(--drawer-close-duration) var(--drawer-close-easing),
-      padding-block var(--drawer-close-duration) var(--drawer-close-easing),
-      border-color var(--drawer-close-duration) var(--drawer-close-easing),
-      visibility 0s linear var(--drawer-close-duration);
+      grid-template-rows var(--motion-standard-duration)
+        var(--motion-standard-easing),
+      opacity var(--motion-standard-duration) var(--motion-standard-easing),
+      padding-block var(--motion-standard-duration)
+        var(--motion-standard-easing),
+      border-color var(--motion-standard-duration) var(--motion-standard-easing),
+      visibility 0s linear var(--motion-standard-duration);
   }
 
   .workspace-panel.open,
@@ -821,11 +803,11 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transition:
-      grid-template-rows var(--drawer-open-duration)
+      grid-template-rows var(--motion-slow-duration)
         var(--motion-standard-easing),
-      opacity var(--drawer-open-duration) var(--motion-standard-easing),
-      padding-block var(--drawer-open-duration) var(--motion-standard-easing),
-      border-color var(--drawer-open-duration) var(--motion-standard-easing),
+      opacity var(--motion-slow-duration) var(--motion-standard-easing),
+      padding-block var(--motion-slow-duration) var(--motion-standard-easing),
+      border-color var(--motion-slow-duration) var(--motion-standard-easing),
       visibility 0s;
   }
 
@@ -854,7 +836,7 @@
 
   .workspace-panel.open .drawer-scroll {
     overflow-y: auto;
-    transition: overflow-y 0s linear var(--drawer-open-duration);
+    transition: overflow-y 0s linear var(--motion-slow-duration);
 
     /* Without this, discrete properties snap instantly and the delay above
        is ignored (visibility is the legacy exception). Chrome 117+. */
@@ -940,7 +922,7 @@
      (Selection, Tab Group, @Tab) while combos/toggles stay uniform. */
   .drawer-grid .combo-btn,
   .drawer-grid .inline-toggle {
-    flex: 0 1 var(--drawer-control-width);
+    flex: 0 1 6.5rem;
     min-width: 0;
   }
 
@@ -1202,6 +1184,7 @@
     :root {
       --motion-fast-duration: 0.01ms;
       --motion-standard-duration: 0.01ms;
+      --motion-slow-duration: 0.01ms;
     }
 
     *,

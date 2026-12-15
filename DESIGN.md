@@ -50,6 +50,8 @@ rounded:
   sharp: 0.5rem
   soft: 1.5rem
   pill: 9999px
+border:
+  subtle: "1px solid color-mix(in oklch, {colors.gunmetal} 45%, transparent)"
 motion:
   fast:
     duration: 150ms
@@ -57,6 +59,8 @@ motion:
   standard:
     duration: 300ms
     timingFunction: "cubic-bezier(0.32, 0.72, 0, 1)"
+  slow:
+    duration: 500ms
 components:
   panel:
     backgroundColor: "{colors.chalk}"
