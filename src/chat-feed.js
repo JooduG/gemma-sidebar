@@ -16,7 +16,6 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
     role = "ai",
     engine = "gemma",
     badge = "",
-    badgeClass = null,
     text = "",
     meta = "",
     imageUrl = null,
@@ -41,19 +40,12 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       headerEl.className = "bar";
 
       badgeEl = document.createElement("span");
-      badgeEl.className = `ui-badge ${
-        badgeClass ||
-        (engine === "zero-token"
-          ? "is-zero"
-          : engine === "notice"
-            ? "is-warn"
-            : "is-gemma")
-      }`;
+      badgeEl.className = "eyebrow";
       badgeEl.textContent = badge;
       headerEl.appendChild(badgeEl);
 
       bridgeTagEl = document.createElement("span");
-      bridgeTagEl.className = "ui-badge is-zero";
+      bridgeTagEl.className = "eyebrow";
       bridgeTagEl.hidden = true;
       bridgeTagEl.textContent = "sv↔en";
       bridgeTagEl.title = "Bridged locally via EN↔SV Translator";
@@ -156,7 +148,7 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
         rawText = String(errText ?? "");
         msgEl.classList.add("error");
         if (badgeEl) {
-          badgeEl.className = "ui-badge is-danger";
+          badgeEl.className = "eyebrow";
           badgeEl.textContent = "Error";
         }
         copyBtn?.remove();
@@ -326,7 +318,6 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
 
   function postZeroTokenCard({
     badge,
-    badgeClass = "is-zero",
     markdown,
     meta = "0 chat tokens",
     sources = [],
@@ -336,7 +327,6 @@ export function createFeedController({ feedEl, lightbox, onStatus = null }) {
       role: "ai",
       engine: "zero-token",
       badge,
-      badgeClass,
       text: "",
       meta,
     });

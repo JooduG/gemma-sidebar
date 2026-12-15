@@ -253,7 +253,7 @@ output {
   min-width: 0;
   font-family: var(--type-mono-font-family);
   font-feature-settings: var(--type-mono-font-feature-settings);
-  color: var(--mode-accent);
+  color: var(--color-frisk);
 }
 
 textarea {

@@ -55,28 +55,24 @@ const MODE_CONFIG = Object.freeze({
   chat: {
     cta: "Send",
     placeholder: "Ask Gemma 4… (@ tab, Ctrl+V image)",
-    badgeClass: "is-gemma",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
   },
   summarize: {
     cta: "Summarize",
     placeholder: "Optional focus (e.g. dates & numbers)…",
-    badgeClass: "is-zero",
     scopes: ["tab", "view", "group", "all"],
     defaultScope: "tab",
   },
   write: {
     cta: "Write",
     placeholder: "What should Writer draft? (@ reference tab)",
-    badgeClass: "is-write",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
   },
   rewrite: {
     cta: "Rewrite",
     placeholder: "Paste text or optional rewrite note…",
-    badgeClass: "is-rewrite",
     scopes: ["prompt", "tab"],
     defaultScope: "prompt",
   },
@@ -975,7 +971,6 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: "Write · 0-tok",
-        badgeClass: cfg.badgeClass,
         text: "Drafting locally (0 chat tokens)…",
         meta: `Writer · 0 chat tokens`,
       });
@@ -1073,7 +1068,6 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: `${taskOpts.label} · 0-tok`,
-        badgeClass: cfg.badgeClass,
         text: "Running local OCR…",
         meta: `OCR → ${taskOpts.label} · 0 chat tokens`,
       });
@@ -1124,7 +1118,6 @@ export function createChatController({
         role: "ai",
         engine: "zero-token",
         badge: `${taskOpts.label} · Map-Reduce · 0-tok`,
-        badgeClass: cfg.badgeClass,
         text: `Summarizing ${targetTabs.length} tabs locally (0 chat tokens)…`,
         meta: `Map-Reduce (${targetTabs.length} tabs) · 0 chat tokens`,
       });
@@ -1224,7 +1217,6 @@ export function createChatController({
       role: "ai",
       engine: "zero-token",
       badge: `${taskOpts.label} · 0-tok`,
-      badgeClass: cfg.badgeClass,
       text: "Running locally (0 chat tokens)…",
       meta: `${taskOpts.label} · 0 chat tokens`,
     });
@@ -1337,6 +1329,7 @@ export function createChatController({
       } else if (action === "ask-view") {
         mode = "chat";
         scope = "view";
+        modeOptionsOpen = true;
         updateComposerUI();
         composerInput.focus();
       } else if (action === "scan-tabs") {
