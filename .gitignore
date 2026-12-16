@@ -3,4 +3,5 @@
 tmp/
 .DS_Store
 Thumbs.db
-node_modules
+node_modules/*
+.css-nuke/*
